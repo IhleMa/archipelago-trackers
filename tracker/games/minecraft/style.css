@@ -181,6 +181,24 @@
 .mc-adv.mb .mc-frame{background:#5f3f86;box-shadow:inset 3px 3px 0 #9a74c8,inset -3px -3px 0 #3a2456}
 .mc-adv.mb b{color:#e2c8ff}
 
+
+/* advancement tooltips: the game's purple-edged tooltip */
+.mc-adv{position:relative;cursor:pointer;outline:none}
+.mc-adv:focus-visible .mc-frame{outline:2px solid #fff;outline-offset:2px}
+.mc-tip{display:none;position:absolute;z-index:20;bottom:calc(100% - 8px);left:50%;transform:translateX(calc(-50% + var(--nudge,0px)));width:max-content;max-width:280px;padding:8px 10px;text-align:left;cursor:default;
+  background:rgba(16,0,16,.96);border:2px solid #2a0a5a;box-shadow:inset 0 0 0 2px #25015b,0 0 0 2px #100010,0 8px 18px rgba(0,0,0,.5);pointer-events:none}
+.mc-adv:hover .mc-tip,.mc-adv.open .mc-tip{display:flex;flex-direction:column;gap:4px}
+.mc-adv.open .mc-tip{pointer-events:auto}
+.mc-tip strong{font-weight:700;font-size:15px;color:#fff}
+.mc-tip strong.goal,.mc-tip strong.task{color:#7cfc4a}.mc-tip strong.challenge,.mc-tip strong.post{color:#d58bff}
+.mc-tip span{font-size:14px;line-height:1.3;color:#e8e8e8}
+.mc-tip em{font-style:normal;font-size:12.5px;color:#a8a8a8}
+.mc-tip i{font-style:normal;font-size:13px}
+.mc-tip i.done{color:var(--gold)}.mc-tip i.go{color:var(--go)}.mc-tip i.mb{color:var(--mb)}.mc-tip i.shut{color:#ff8a8a}
+.mc-hint{font-size:13.5px;color:var(--ash)}
+.mc-plist small,.mc-rc li small{display:block;font-size:12.5px;line-height:1.25;color:#a8a8a8;margin:0 0 3px 14px}
+.mc-rc li small{margin-left:0}
+
 /* ---------- inventory: the game's grey GUI ---------- */
 .mc-gui{background:var(--bg);color:var(--tx);border:3px solid #000;box-shadow:inset 3px 3px 0 var(--hi),inset -3px -3px 0 var(--lo);padding:16px;display:flex;flex-direction:column;gap:18px}
 .mc-gui h4{font-family:var(--face);font-weight:700;font-size:16px;color:var(--tx);margin:0}
@@ -217,6 +235,9 @@
 }
 @media (max-width:640px){
   .mc{padding:12px;gap:16px}
+  .mc-adv:hover:not(.open) .mc-tip{display:none}
+  .mc-adv.open .mc-tip{position:fixed;left:12px;right:12px;bottom:12px;top:auto;max-width:none;width:auto;transform:none}
+  .mc-adv.open .mc-tip::after{content:"Tap it again or anywhere else to close";font-size:12.5px;color:var(--ash)}
   .mc-sky{margin:-12px -12px 0;padding:16px 14px 30px}
   .mc-hero>.mc-px{width:52px;height:52px}
   .mc-scene{overflow-x:auto;overflow-y:hidden}

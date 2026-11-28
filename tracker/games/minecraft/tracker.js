@@ -233,7 +233,9 @@
   document.addEventListener("click", toggle);
   document.addEventListener("keydown", toggle);
 
-  const advList = (arr, cls) => arr.slice(0, 10).map(l => `<li class="${cls}">${esc(l.name)}</li>`).join("") + (arr.length > 10 ? `<li class="more">+${arr.length - 10} more</li>` : "");
+  const how = n => (DATA.how || {})[n] || "";
+  const withHow = (l, show) => `${esc(l.name)}${show && how(l.name) ? `<small>${esc(how(l.name))}</small>` : ""}`;
+  const advList = (arr, cls) => arr.slice(0, 10).map(l => `<li class="${cls}">${withHow(l, cls !== "todo")}</li>`).join("") + (arr.length > 10 ? `<li class="more">+${arr.length - 10} more</li>` : "");
   const needList = (t, rows) => `<ul class="mc-need">${rows.map(([label, ok, items]) => `<li class="${ok ? "on" : ok === null ? "info" : ""}"${!ok && items ? t.hint(items, label) : ""}>${ok ? "✔" : ok === null ? "•" : "✖"} ${esc(label)}</li>`).join("")}</ul>`;
   function spot(t, m, { k, title, img, s, needs, pos, sub }){
     const st = s ? stateOf(m, s) : sub.st, open = openSpot === k;
@@ -292,12 +294,34 @@
     if(!rs.length) return `<section class="mc-sec"><h3>Ready now</h3><p class="mc-quiet">Nothing in reach right now. Wait for more items, or ask for a hint.</p></section>`;
     return `<section class="mc-sec"><h3>Ready now <small>${m.ready} advancement${m.ready === 1 ? "" : "s"} you can get${m.maybe ? `, ${m.maybe} maybe` : ""}</small></h3><div class="mc-cols">
       ${rs.map(s => { const [sh, pal] = REGION_ICON[s.r] || STRUCT[s.r]; return `<details class="mc-rc"${s.ready.length + s.maybe.length <= 8 ? " open" : ""}><summary>${big(sh, PAL[pal], "", 24)}<b>${esc(s.r)}</b><span>${s.ready.length ? `<em>${s.ready.length}</em>` : ""}${s.maybe.length ? `<i>${s.maybe.length}?</i>` : ""}</span></summary>
-        <ul>${s.ready.map(l => `<li>${esc(l.name)}</li>`).join("")}${s.maybe.map(l => `<li class="mb">${esc(l.name)}</li>`).join("")}</ul></details>`; }).join("")}</div></section>`;
+        <ul>${s.ready.map(l => `<li>${withHow(l, true)}</li>`).join("")}${s.maybe.map(l => `<li class="mb">${withHow(l, true)}</li>`).join("")}</ul></details>`; }).join("")}</div></section>`;
   }
 
   /* ---------- Advancements ---------- */
   let filter = "all";
   document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-mcf]"); if(!b) return; filter = b.dataset.mcf; APTracker.refresh(); });
+  // advancement tooltips: hover on desktop, tap (or Enter) to pin one open
+  let openAdv = null;
+  function toggleAdv(e){
+    if(e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    const a = e.target.closest && e.target.closest(".mc-adv");
+    if(e.type === "keydown"){ if(!a) return; e.preventDefault(); }
+    const k = a ? a.dataset.n : null;
+    openAdv = k && openAdv !== k ? k : null;
+    for(const x of document.querySelectorAll(".mc-adv")){ const on = x.dataset.n === openAdv; x.classList.toggle("open", on); x.setAttribute("aria-expanded", on); }
+  }
+  // keep a tooltip inside the window: shift it sideways when it would stick out
+  function fitTip(e){
+    const a = e.target.closest && e.target.closest(".mc-adv"); if(!a) return;
+    const tip = a.querySelector(".mc-tip"); if(!tip || getComputedStyle(tip).position === "fixed") return;
+    tip.style.setProperty("--nudge", "0px");
+    requestAnimationFrame(() => { const r = tip.getBoundingClientRect(), w = document.documentElement.clientWidth;
+      const d = r.left < 8 ? 8 - r.left : r.right > w - 8 ? w - 8 - r.right : 0; if(d) tip.style.setProperty("--nudge", d + "px"); });
+  }
+  document.addEventListener("mouseover", fitTip);
+  document.addEventListener("focusin", fitTip);
+  document.addEventListener("click", toggleAdv);
+  document.addEventListener("keydown", toggleAdv);
   function renderAdv(t){
     const m = model(t), kinds = goalOf(t);
     const kindOf = n => KIND[n] === "unreasonable" ? "challenge" : KIND[n] === "hard" ? "goal" : (KIND[n] === "dragon" || KIND[n] === "wither") ? "post" : "task";
@@ -305,8 +329,12 @@
       const tiles = s.all.filter(l => filter === "all" || (filter === "ready" ? !l.done && (m.logic ? s.ready.includes(l) || s.maybe.includes(l) : true) : !l.done)).map(l => {
         const st = l.done ? "done" : s.ready.includes(l) ? "go" : s.maybe.includes(l) ? "mb" : m.logic ? "shut" : "";
         const [sh, pal] = advIcon(l.name, s.r), kd = kindOf(l.name);
-        return `<li class="mc-adv ${kd} ${st}" title="${esc(l.name)}${kd === "challenge" ? " · unreasonable" : kd === "goal" ? " · hard" : kd === "post" ? " · after a boss" : ""}${st === "go" ? " · ready now" : st === "mb" ? " · maybe" : ""}">
-          <span class="mc-frame"><img class="mc-px" src="${icon(sh, palOf(pal))}" alt="" width="32" height="32"></span><b>${esc(l.name)}</b></li>`; }).join("");
+        const kindTxt = { challenge:"Challenge · unreasonable", goal:"Goal · hard", post:"After a boss", task:"" }[kd];
+        const stTxt = { done:"Done", go:"Ready now: everything it needs is in reach", mb:"Maybe: in reach only with looser settings", shut:"Not in reach yet: it needs more items", "":"" }[st];
+        const open = openAdv === l.name;
+        return `<li class="mc-adv ${kd} ${st}${open ? " open" : ""}" data-n="${esc(l.name)}" tabindex="0" role="button" aria-expanded="${open}" aria-label="${esc(l.name)}${how(l.name) ? ": " + esc(how(l.name)) : ""}">
+          <span class="mc-frame"><img class="mc-px" src="${icon(sh, palOf(pal))}" alt="" width="32" height="32"></span><b>${esc(l.name)}</b>
+          <span class="mc-tip" role="tooltip"><strong class="${kd}">${esc(l.name)}</strong>${how(l.name) ? `<span>${esc(how(l.name))}</span>` : ""}${kindTxt ? `<em>${kindTxt}</em>` : ""}${stTxt ? `<i class="${st}">${stTxt}</i>` : ""}</span></li>`; }).join("");
       if(!tiles) return "";
       const [sh, pal] = REGION_ICON[s.r] || STRUCT[s.r];
       return `<section class="mc-tree"><header>${big(sh, PAL[pal], "", 28)}<h3>${esc(s.r)}</h3><span>${s.done}/${s.all.length}${s.ready.length ? ` · <em>${s.ready.length} ready</em>` : ""}${s.maybe.length ? ` · <i>${s.maybe.length} maybe</i>` : ""}</span></header><ul>${tiles}</ul></section>`;
@@ -314,7 +342,7 @@
     const chip = (k, label) => `<button type="button" class="${filter === k ? "on" : ""}" data-mcf="${k}">${label}</button>`;
     return `<div class="mc" style="--now:${NOW()}">${banner(t, m)}
       <div class="mc-filter">${chip("all", "All")}${chip("ready", m.logic ? "Ready now" : "To do")}${m.logic ? chip("todo", "To do") : ""}
-        <span class="mc-keys"><i class="task"></i>advancement <i class="goal"></i>hard <i class="challenge"></i>unreasonable <i class="post"></i>after a boss</span></div>
+        <span class="mc-hint">Hover or tap an advancement to see what to do.</span><span class="mc-keys"><i class="task"></i>advancement <i class="goal"></i>hard <i class="challenge"></i>unreasonable <i class="post"></i>after a boss</span></div>
       ${groups || `<p class="mc-quiet">Nothing to show here.</p>`}</div>`;
   }
 
