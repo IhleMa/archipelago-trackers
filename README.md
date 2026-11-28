@@ -32,11 +32,22 @@ Games with their own tracker get a custom view. Every other game gets the generi
 2. Give the server a second port (Network → Allocations) and put it in the **Tracker Port** variable.
 3. Check that **Tracker Files** contains this repo (`IhleMa/archipelago-trackers`). The install downloads the tracker and every game tracker from here.
 4. Reinstall the server, upload a seed to `seeds/` and start it.
-5. Open `http://<server address>:<tracker port>`.
+5. Open `http://<server address>:<tracker port>` (or `https://`, see [HTTPS](#https)).
 
 Reinstalling pulls the newest version from this repo. Game folders are merged, not replaced, so files you added on the server stay, like the Old School RuneScape map image or game trackers of your own.
 
 If GitHub can't be reached during install, the egg falls back to a built-in copy of the core tracker, where every game uses the generic view until the next successful install or update.
+
+## HTTPS
+
+Upload a certificate and its private key into the server's `certs` folder (File Manager; create the folder if it isn't there). The tracker then serves `https://<your domain>:<tracker port>` on the same port. A plain `http://` link to that port is redirected to HTTPS. No restart is needed: the relay looks at the folder every 30 seconds and picks up new or renewed files by themselves.
+
+- The file names don't matter. It finds the private key and the certificate itself, and prefers the full chain when there are several (certbot's `fullchain.pem` + `privkey.pem`, or a Cloudflare origin certificate saved as `cert.pem` + `key.pem`, both work).
+- The certificate has to be for the domain you open the tracker with, pointing at this server.
+- With Cloudflare's proxy (orange cloud) in front, the tracker port has to be one Cloudflare forwards for HTTPS: 443, 2053, 2083, 2087, 2096 or 8443. Set SSL/TLS to "Full (strict)" when you use an origin certificate.
+- If you renew with certbot on the host, copy the renewed files into the server's `certs` folder (`/var/lib/pterodactyl/volumes/<server id>/certs/`) after each renewal, for example with a deploy hook.
+- Only the relay can do HTTPS. In the fallback mode without the relay (when the portable Python couldn't be installed), the page is plain HTTP.
+- This only changes the tracker page. Games still connect to the Archipelago server the same way as before.
 
 ## Updating while people are playing
 

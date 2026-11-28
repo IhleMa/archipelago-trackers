@@ -16,9 +16,13 @@ Standard library only. Environment:
   AP_SOURCE      Archipelago's source for exact logic (default: ap/ next to this file; see ap_logic.py)
   RELAY_HISTORY  file that keeps when each item arrived and when each game was online
                  (default: relay-history.json next to RELAY_STATE)
+  TRACKER_CERTS  folder with a TLS certificate and its private key (default: $HOME/certs). When both are there the
+                 page is served over HTTPS on TRACKER_PORT; plain http:// requests to that port are redirected to it.
+                 Any file names work (fullchain.pem + privkey.pem from certbot, a Cloudflare origin certificate, ...);
+                 a renewed certificate is picked up by itself.
 """
 import asyncio, base64, collections, email.utils, gzip, hashlib, hmac, json, os, queue, secrets, signal, struct
-import sys, threading, time, urllib.parse, uuid, zlib
+import socket, ssl, sys, threading, time, urllib.parse, uuid, zlib
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 VERSION = "1.6.0"
@@ -29,6 +33,7 @@ AP_PASSWORD = os.environ.get("AP_PASSWORD") or ""
 ROOT = os.path.realpath(os.environ.get("TRACKER_DIR") or "tracker")
 STATE_FILE = os.environ.get("RELAY_STATE") or "tracker-relay.json"
 HISTORY_FILE = os.environ.get("RELAY_HISTORY") or os.path.join(os.path.dirname(STATE_FILE), "relay-history.json")
+CERTS = os.environ.get("TRACKER_CERTS") or os.path.join(os.environ.get("HOME") or ".", "certs")
 NON_GAME_TAGS = ("Tracker", "TextOnly", "HintGame")   # clients that aren't the game itself
 SECRET = secrets.token_bytes(32)
 HINT_COMMANDS = ("!hint ", "!hint_location ")
@@ -849,10 +854,116 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
+class TLS:
+    """HTTPS from whatever certificate and key are in CERTS, reloaded when the files change (looked at every 30 s)."""
+    def __init__(self, folder):
+        self.folder, self.ctx, self.sig, self.checked, self.lock, self.said = folder, None, None, 0, threading.Lock(), None
+
+    def _find(self):
+        cert = key = None
+        best = 0
+        try:
+            names = sorted(os.listdir(self.folder))
+        except OSError:
+            return None, None
+        for n in names:
+            f = os.path.join(self.folder, n)
+            try:
+                if not os.path.isfile(f) or os.path.getsize(f) > 1 << 20:
+                    continue
+                text = open(f, encoding="ascii", errors="ignore").read()
+            except OSError:
+                continue
+            if "PRIVATE KEY-----" in text and not key:
+                key = f
+            c = text.count("-----BEGIN CERTIFICATE-----")
+            if c > best:            # the full chain wins over a lone certificate
+                cert, best = f, c
+        return cert, key
+
+    def context(self):
+        with self.lock:
+            if time.time() - self.checked < 30:
+                return self.ctx
+            self.checked = time.time()
+            cert, key = self._find()
+            sig = (cert, key) + tuple(os.path.getmtime(f) for f in (cert, key) if f)
+            if sig == self.sig:
+                return self.ctx
+            self.sig = sig
+            if not (cert and key):
+                if self.ctx:
+                    log(f"the certificate files are gone from {self.folder}: back to plain HTTP")
+                elif cert or key:
+                    log(f"{self.folder} needs both a certificate and its private key for HTTPS; found only the {'certificate' if cert else 'key'}")
+                self.ctx = None
+                return None
+            try:
+                ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+                ctx.load_cert_chain(cert, key)
+                ctx.set_alpn_protocols(["http/1.1"])
+            except (ssl.SSLError, OSError, ValueError) as e:
+                log(f"couldn't use the certificate in {self.folder} ({os.path.basename(cert)} + {os.path.basename(key)}): {e}")
+                return self.ctx
+            log(f"{'reloaded' if self.ctx else 'serving HTTPS with'} {os.path.basename(cert)} + {os.path.basename(key)}")
+            self.ctx = ctx
+            return ctx
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
     request_queue_size = 64
+    tls = TLS(CERTS)
+
+    def finish_request(self, request, client_address):
+        ctx = self.tls.context()
+        if not ctx:
+            return super().finish_request(request, client_address)
+        # one port for both: a TLS handshake starts with 0x16, anything else is plain HTTP and gets sent to https://
+        request.settimeout(15)
+        try:
+            first = request.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return
+        if not first:
+            return
+        if first[0] != 0x16:
+            return self.redirect(request)
+        try:
+            conn = ctx.wrap_socket(request, server_side=True)
+        except (ssl.SSLError, OSError):
+            return
+        try:
+            conn.settimeout(None)
+            self.RequestHandlerClass(conn, client_address, self)
+        finally:
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+    @staticmethod
+    def redirect(request):
+        head = b""
+        try:
+            while b"\r\n\r\n" not in head and len(head) < 16384:
+                chunk = request.recv(4096)
+                if not chunk:
+                    break
+                head += chunk
+            lines = head.decode("latin-1").split("\r\n")
+            path = (lines[0].split(" ") + ["", "/"])[1] or "/"
+            host = next((l.split(":", 1)[1].strip() for l in lines[1:] if l.lower().startswith("host:")), "")
+            if not host or not path.startswith("/") or any(c in host + path for c in "\r\n "):
+                body = b"This tracker is served over HTTPS: open it with https:// in front.\n"
+                request.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+            else:
+                url = f"https://{host}{path}".encode("latin-1")
+                request.sendall(b"HTTP/1.1 301 Moved Permanently\r\nLocation: " + url + b"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+        except OSError:
+            pass
 
 
 def main():
@@ -865,7 +976,8 @@ def main():
         httpd = Server(("0.0.0.0", PORT), Handler)
     except OSError as e:
         sys.exit(f"could not listen on port {PORT}: {e}")
-    log(f"tracker on port {PORT}, following the Archipelago server on port {AP_PORT}")
+    log(f"tracker on port {PORT} ({'HTTPS' if httpd.tls.context() else 'HTTP; for HTTPS put a certificate and its key into ' + CERTS}), "
+        f"following the Archipelago server on port {AP_PORT}")
 
     def stop(*_):   # stopped for an update or shutdown: keep the history first
         save_history()

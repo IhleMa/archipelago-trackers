@@ -42,4 +42,10 @@ cp "${SRC}/bin/httpd.conf" bin/httpd.conf
 [ -f "${SRC}/bin/setup-logic.sh" ] && cp "${SRC}/bin/setup-logic.sh" bin/setup-logic.sh
 chmod +x tracker/cgi-bin/* 2>/dev/null
 echo "[tracker] Tracker files updated from ${U}"
+mkdir -p certs
+if grep -qs "PRIVATE KEY-----" certs/* && grep -qs "BEGIN CERTIFICATE" certs/*; then
+    echo "[tracker] HTTPS: using the certificate in the certs folder."
+else
+    echo "[tracker] HTTP only. For HTTPS, upload your certificate and its private key into the certs folder (see the README)."
+fi
 [ -f bin/setup-logic.sh ] && bash bin/setup-logic.sh /home/container

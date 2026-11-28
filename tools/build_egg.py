@@ -131,9 +131,10 @@ if [ -n "${TRACKER_PORT}" ] && [ "${TRACKER_PORT}" != "0" ]; then
             if kill -0 "$(cat ./relay/relay.pid)" 2>/dev/null; then STARTED="relay"; else tail -n 3 ./relay/relay.log; fi
         fi
         if [ -z "${STARTED}" ] && start_busybox; then STARTED="busybox"; fi
+        SCHEME=http; grep -qs "PRIVATE KEY-----" certs/* && grep -qs "BEGIN CERTIFICATE" certs/* && SCHEME=https
         case "${STARTED}" in
-            relay)   echo "[tracker] Live tracker running on port ${TRACKER_PORT} (one connection per slot). Open http://<this server's address>:${TRACKER_PORT}" ;;
-            busybox) echo "[tracker] Live tracker running on port ${TRACKER_PORT} (without the relay: each open page connects on its own). Open http://<this server's address>:${TRACKER_PORT}" ;;
+            relay)   echo "[tracker] Live tracker running on port ${TRACKER_PORT} (one connection per slot). Open ${SCHEME}://<this server's address>:${TRACKER_PORT}" ;;
+            busybox) echo "[tracker] Live tracker running on port ${TRACKER_PORT} (without the relay: each open page connects on its own, and HTTPS isn't available). Open http://<this server's address>:${TRACKER_PORT}" ;;
             *)       echo "[tracker] Could not start the tracker on port ${TRACKER_PORT}. Assign that port to this server under Network/Allocations." ;;
         esac
     else
@@ -201,7 +202,7 @@ rm -f archipelago.tar.gz
 [ -f /tmp/host.yaml.bak ] && cp /tmp/host.yaml.bak Archipelago/host.yaml
 chmod +x Archipelago/ArchipelagoServer || true
 
-mkdir -p seeds Archipelago/custom_worlds
+mkdir -p seeds certs Archipelago/custom_worlds
 
 # ---- Live tracker
 mkdir -p bin relay tracker/games
