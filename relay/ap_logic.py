@@ -19,7 +19,7 @@ Worlds that aren't part of Archipelago (EXTERNAL) are downloaded from their own 
 needs them, at the version that generated the seed (read from slot data), into relay/ap/worlds/<folder>. If a
 later seed needs a different version, the worker answers {"restart": true} and exits; the relay starts it again.
 """
-import hashlib, importlib, json, traceback, logging, os, shutil, subprocess, sys, tarfile, tempfile, time, warnings
+import hashlib, importlib, json, traceback, logging, os, shutil, subprocess, sys, tarfile, tempfile, time, warnings, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AP = os.environ.get("AP_SOURCE") or os.path.join(HERE, "ap")
@@ -37,9 +37,9 @@ EXTERNAL = {
     # slot data names the world's API version, which is also the release tag
     "Dark Souls Remastered": {"repo": "ArsonAssassin/DSAP", "path": "apworld/dsr", "folder": "dsr",
                               "version": lambda sd: str(sd.get("apworld_api_version") or "")},
-    # left Archipelago after 0.6.1 (its apworld is installed by hand since): take it from that release
-    "Minecraft": {"repo": "ArchipelagoMW/Archipelago", "path": "worlds/minecraft", "folder": "minecraft",
-                  "version": lambda sd: "0.6.1", "refs": ["refs/tags/0.6.1"]},
+    # qixils' NeoForgeAP world (released only as an apworld); seeds from the old world that Archipelago shipped up to
+    # 0.6.1 come from that release instead. See _mc_version.
+    "Minecraft": {"folder": "minecraft", "version": lambda sd, locations=(): _mc_version(sd, locations), "fetch": lambda want, out: _mc_fetch(want, out)},
     "PathOfExile2": {"repo": "IhleMa/poe2-apworld", "path": "worlds/PathOfExile2", "folder": "PathOfExile2", "branch": "main"},
     # slot data has the world version, but the repo tags its releases by the mod's version: find the tag that has it
     "Slay the Spire II": {"repo": "dlueben1/Slay-the-Spire-2-Archipelago", "path": "world/spire2", "folder": "spire2",
@@ -47,6 +47,31 @@ EXTERNAL = {
                           "refs": lambda want: _tags_with_world_version("dlueben1/Slay-the-Spire-2-Archipelago", "world/spire2/archipelago.json", want)},
 }
 
+
+
+def _release_asset(repo, tag, asset, folder, out):
+    """Download an .apworld attached to a GitHub release and extract its folder into out. True if it worked."""
+    tmp = tempfile.mkdtemp(prefix="apasset-")
+    try:
+        url = f"https://github.com/{repo}/releases/" + ("latest/download/" if tag == "latest" else f"download/{tag}/") + asset
+        dst = os.path.join(tmp, "world.zip")
+        r = subprocess.run(["curl", "-fsSL", "--max-time", "120", "-o", dst, url], capture_output=True)
+        if r.returncode != 0 or not zipfile.is_zipfile(dst):
+            return False
+        with zipfile.ZipFile(dst) as z:
+            got = False
+            for m in z.infolist():
+                name = m.filename
+                if m.is_dir() or not name.startswith(folder + "/") or ".." in name.split("/") or name.startswith("/"):
+                    continue
+                target = os.path.join(out, name[len(folder) + 1:])
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with z.open(m) as src, open(target, "wb") as f:
+                    shutil.copyfileobj(src, f)
+                got = True
+            return got
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 def _tags_with_world_version(repo, manifest, want, look=30):
     """Release tags (newest first) whose archipelago.json says world_version == want, then main as a last resort."""
@@ -241,6 +266,24 @@ def _dsr_options(sd, locations=()):
     return o
 
 
+# NeoForgeAP releases by the client_version their seeds carry (2.1 and later also put every option in slot data)
+_MC_RELEASES = {9: "v2.0.1", 10: "v2.1.3", 11: "v2.2.1"}
+
+
+def _mc_version(sd, locations=()):
+    cv = sd.get("client_version")
+    if "combat_difficulty" in sd:
+        return _MC_RELEASES.get(cv, "latest")
+    # client_version 9 is both NeoForgeAP 2.0 and the old world: the old one has 114 advancements, NeoForgeAP more
+    return "v2.0.1" if len(locations) > 114 else "ap-0.6.1"
+
+
+def _mc_fetch(want, out):
+    if want == "ap-0.6.1":
+        return _codeload("ArchipelagoMW/Archipelago", "refs/tags/0.6.1", "worlds/minecraft", out)
+    return _release_asset("qixils/NeoForgeAP", want, "minecraft.apworld", "minecraft", out)
+
+
 def _mc_options(sd):
     """Minecraft's slot data has its goal settings and where each structure ended up (set back as plando connections)."""
     o = {k: sd[k] for k in ("advancement_goal", "egg_shards_required", "egg_shards_available", "required_bosses") if k in sd}
@@ -253,10 +296,10 @@ def _mc_options(sd):
 
 
 def _mc_variant(w, k, step):
-    """Combat difficulty and Structure Compasses aren't in slot data, and each only adds requirements: rebuild once at
-    the strictest (easy combat, compasses needed) and once at the loosest (hard, no compasses). Checks only the second
-    allows come out as "maybe"."""
-    if step == "generate_early":
+    """Seeds from before NeoForgeAP 2.1 don't record combat difficulty or Structure Compasses, and each only adds
+    requirements: rebuild once at the strictest (easy combat, compasses needed) and once at the loosest (hard, no
+    compasses). Checks only the second allows come out as "maybe". Newer seeds restore both themselves."""
+    if step == "generate_early" and not getattr(w, "using_ut", False):
         w.options.combat_difficulty.value = 2 if k else 0
         w.options.structure_compasses.value = 0 if k else 1
 
@@ -346,7 +389,7 @@ def _branch_head(repo, branch, fallback):
     return sha
 
 
-def fetch_world(game, slot_data):
+def fetch_world(game, slot_data, locations=()):
     """Make sure an external world is installed at the version the seed was made with. Returns True when the
     worker has to restart to load it (a different version is already imported)."""
     ext = EXTERNAL[game]
@@ -356,7 +399,7 @@ def fetch_world(game, slot_data):
         want = _branch_head(ext["repo"], ext["branch"], have)
         ext = dict(ext, refs=([want] if len(want) == 40 else []) + [f"refs/heads/{ext['branch']}"])
     else:
-        want = ext["version"](slot_data)
+        want = ext["version"](slot_data, locations) if ext["version"].__code__.co_argcount > 1 else ext["version"](slot_data)
     if have == want and game in AutoWorldRegister.world_types:
         return False
     if have != want:
@@ -367,19 +410,22 @@ def fetch_world(game, slot_data):
             if callable(refs):
                 refs = refs(want)
             out = os.path.join(tmp, "world")
+            if "fetch" in ext:
+                got = (want, out) if ext["fetch"](want, out) else None
+                refs = []
             for ref in refs:
                 if _codeload(ext["repo"], ref, ext["path"], out):
                     got = (ref, out)
                     break
             if not got:
-                raise RuntimeError(f"couldn't download the {game} world from {ext['repo']}")
+                raise RuntimeError(f"couldn't download the {game} world from {ext.get('repo', 'its release')} ({want})")
             if "prepare" in ext:
                 ext["prepare"](out)
             shutil.rmtree(dest, ignore_errors=True)
             shutil.move(got[1], dest)
             with open(os.path.join(dest, ".version"), "w") as f:
                 f.write(want)
-            print(f"ap_logic: installed the {game} world {want or '(unversioned)'} from {ext['repo']} ({got[0]})", file=sys.stderr)
+            print(f"ap_logic: installed the {game} world {want or '(unversioned)'} from {ext.get('repo', 'its release')} ({got[0]})", file=sys.stderr)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     if game in AutoWorldRegister.world_types:     # an older version is loaded in this process
@@ -392,7 +438,7 @@ def solve(req):
     slot, game = req["slot"], req["game"]
     if game not in GAMES:
         return {"slot": slot, "error": f"no logic for {game}"}
-    if game in EXTERNAL and fetch_world(game, req["slot_data"]):
+    if game in EXTERNAL and fetch_world(game, req["slot_data"], req.get("locations") or ()):
         return {"slot": slot, "restart": True}
     if "fix" in ADAPT.get(game, {}):
         req = dict(req, slot_data=ADAPT[game]["fix"](req["slot_data"]))

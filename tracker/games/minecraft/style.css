@@ -68,6 +68,11 @@
 .mc-dim.ne .mc-scene{background:radial-gradient(ellipse 60% 40% at 50% 100%,rgba(255,110,20,.45),transparent 70%),linear-gradient(180deg,#2a0d0d 0%,#4a1414 55%,#6a1c12 100%)}
 .mc-dim.en .mc-scene{background:radial-gradient(ellipse 50% 50% at 50% 30%,rgba(140,80,200,.18),transparent 70%),linear-gradient(180deg,#07060d 0%,#110d1c 70%,#1a1428 100%)}
 .mc-dim.far .mc-scene::before{content:"";position:absolute;inset:0;background:rgba(8,8,16,.38);pointer-events:none}
+.mc-dim.fd .mc-scene{background:linear-gradient(180deg,#2f6fb8 0%,#1f4f8a 35%,#1d3550 62%,#2a2b33 100%)}
+.mc-dim.fd .mc-floor{background:repeating-linear-gradient(90deg,#3a3b44 0 16px,#30313a 16px 32px);box-shadow:inset 0 10px 0 rgba(0,0,0,.2)}
+.mc-fx.bubbles i{position:absolute;bottom:0;width:6px;height:6px;border:2px solid rgba(220,240,255,.7);opacity:0;
+  animation:mc-bubble 8s linear infinite;animation-delay:calc(var(--now,0) * -1s - var(--d))!important}
+@keyframes mc-bubble{0%{transform:translate(0,0);opacity:0}10%{opacity:.8}70%{opacity:.6}100%{transform:translate(6px,-190px);opacity:0}}
 .mc-floor{position:absolute;left:0;right:0;bottom:0;height:46px;border-top:3px solid #000}
 .mc-dim.ow .mc-floor{background:linear-gradient(180deg,#7ccf4a 0 8px,#5aa832 8px 12px,#8a5a32 12px),repeating-linear-gradient(90deg,transparent 0 16px,rgba(0,0,0,.12) 16px 32px),repeating-linear-gradient(0deg,transparent 0 16px,rgba(0,0,0,.08) 16px 17px);background-blend-mode:multiply}
 .mc-dim.ne .mc-floor{background:repeating-linear-gradient(90deg,#7a2626 0 16px,#6a1f1f 16px 32px),#7a2626;box-shadow:inset 0 10px 0 rgba(0,0,0,.18)}

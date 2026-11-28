@@ -1,11 +1,13 @@
-/* Minecraft tracker (Archipelago's Minecraft world; it left the main release after 0.6.1 and is installed as an apworld).
+/* Minecraft tracker (game "Minecraft": qixils' NeoForgeAP apworld, or the world Archipelago shipped up to 0.6.1).
    World: the Overworld, the Nether and the End as little scenes, with each structure standing in the dimension your seed put
    it in, the two portals, and everything bobbing that you can get right now. Hover or tap any of it for its advancements or
    for what it still needs. Advancements: every advancement in its frame (task, hard, unreasonable, after a boss), ready ones
    glowing. Inventory: gear tiers, recipes, compasses, books and resources in the game's grey slots.
    What's in logic comes from Archipelago itself: the relay rebuilds the player's world from slot data (relay/ap_logic.py).
-   Combat difficulty and Structure Compasses aren't in slot data, so "ready" assumes the strictest (easy combat, compasses
-   needed) and anything only looser settings allow shows as "maybe".
+   Built for qixils' NeoForgeAP world (and the older world Archipelago shipped up to 0.6.1): its releases differ in their
+   structures and advancements, so each slot uses the region list of the release its advancements match. Seeds from before
+   NeoForgeAP 2.1 don't record combat difficulty or Structure Compasses, so there "ready" assumes the strictest and anything
+   only looser settings allow shows as "maybe".
    Everything is drawn as original 16x16 pixel art (no game textures). Advancement regions and categories come from
    data/minecraft.json (from the Minecraft Archipelago world, MIT licence). */
 (() => {
@@ -92,6 +94,8 @@
     endportal:["","..KKKKKKKKKKKK","..KEeEEeEEeEEK","..KEKKKKKKKKEK","..KeKSSsSSSKeK","..KEKSSSSsSKEK","..KEKsSSSSSKEK","..KeKSSSsSSKeK","..KEKSsSSSSKEK","..KEKKKKKKKKEK","..KEeEEeEEeEEK","..KKKKKKKKKKKK"],
     dragon:["","....KKKKKKKK","...KDDDDDDDDK","..KDdDDDDDDdDK","..KDPPDDDDPPDK","..KDDDDDDDDDDK","..KDDDDDDDDDDKKK","..KDdDDDDDDDDDDK","..KDDDDDDDDDDDDK","..KDDKDDDDKDDDDK","..KDDDDDDDDDDDK","...KKKKKKKKKKK"],
     wither:["","...KKKKKKKKKK","..KSSSSSSSSSSK","..KSsSSSSSSsSK","..KSKKSSSSKKSK","..KSKKSSSSKKSK","..KSSSSKKSSSSK","..KSSSSSSSSSSK","..KSKSKSKSKSSK","...KSSSSSSSSK","....KKKKKKKK"],
+    temple:["",".......KK",".....KKPPKK",".....KPLLPK","....KKKKKKKK","...KPPpPPpPPK","..KKKKKKKKKKKK","..KPLPPPPPPLPK",".KKKKKKKKKKKKKK",".KPpPPPLLPPPpPK",".KPPPPPLLPPPPPK",".KPpPPPLLPPPpPK",".KKKKKKKKKKKKKK"],
+    map:["","..KKKKKKKKKKKK","..KMMmMMMMmMMK","..KMgggMMMbbMK","..KMggMMMbbbMK","..KMMMMRMMbbMK","..KmMMMMMMMMmK","..KMMyyMMMgMMK","..KMyyyMMggMMK","..KMMMMMMMMMMK","..KKKKKKKKKKKK"],
     grass:["","..KKKKKKKKKKKK","..KGGgGGGgGGGK","..KgGGGgGGGgGK","..KGgDGGgDGgGK","..KDDDDgDDDDDK","..KDdDDDDDdDDK","..KDDDDdDDDDDK","..KDDdDDDDDdDK","..KDDDDDDdDDDK","..KdDDDDDDDDDK","..KKKKKKKKKKKK"]
   });
   Object.assign(PAL, {
@@ -104,21 +108,30 @@
     endOn:{E:"#d8d49a",e:"#2f7a5a",S:"#0b0b1a",s:"#7fe0ff"}, endOff:{E:"#d8d49a",e:"#a9a676",S:"#3a3a2e",s:"#3a3a2e"},
     dragon:{D:"#202024",d:"#3a3a40",P:"#c45cff"}, wither:{S:"#2f2f33",s:"#4a4a50"},
     grass:{G:"#7ccf4a",g:"#5aa832",D:"#8a5a32",d:"#6b4520"}, netherrack:{G:"#8e2f2f",g:"#6e2020",D:"#7a2626",d:"#5a1a1a"},
-    endstone:{G:"#e8e4a8",g:"#cfc98a",D:"#dcd79a",d:"#bdb77a"}
+    endstone:{G:"#e8e4a8",g:"#cfc98a",D:"#dcd79a",d:"#bdb77a"},
+    monument:{P:"#5fa89a",p:"#3f7f74",L:"#c8f0e6"}, ruins:{P:"#b0653c",p:"#7d4428",L:"#e2c08a"},
+    mansion:{R:"#3a2a1a",r:"#24180e",W:"#5a3d25",w:"#3b2a1a",L:"#2a1c10",D:"#1a120a",G:"#e8d8a8"}, ancient:{N:"#2b2d33",n:"#1b1c20",h:"#1f8f99"},
+    trial:{H:"#c8703a",h:"#e8a070",d:"#8a4a24"}, sulfur:{s:"#8f8a6a",S:"#6a6650",O:"#f2e24a",o:"#b8a820"}, biomes:{M:"#e8dcb0",m:"#c8b888",g:"#5aa832",b:"#3a6ad0",y:"#e8c33a",R:"#c8322f"}
   });
   const big = (shape, pal, alt, size = 64) => `<img class="mc-px" src="${icon(shape, pal)}" alt="${alt ? esc(alt) : ""}" width="${size}" height="${size}">`;
   const esc = APTracker.esc;
   const NOW = () => (Date.now() / 1000 % 86400).toFixed(2);
 
   /* ---------- the world's layout ---------- */
-  const STRUCT = { "Village":["house", "house"], "Pillager Outpost":["tower", "tower"], "Nether Fortress":["fortress", "fortress"], "Bastion Remnant":["bastion", "bastion"], "End City":["endcity", "endcity"] };
+  const STRUCT = { "Village":["house", "house"], "Pillager Outpost":["tower", "tower"], "Nether Fortress":["fortress", "fortress"], "Bastion Remnant":["bastion", "bastion"], "End City":["endcity", "endcity"],
+    "Ocean Monument":["temple", "monument"], "Woodland Mansion":["house", "mansion"], "Ancient City":["fortress", "ancient"], "Trail Ruins":["temple", "ruins"],
+    "Trial Chambers":["block", "trial"], "Sulfur Caves":["ore", "sulfur"], "Unvisited Biomes":["map", "biomes"] };
+  // NeoForgeAP's structures that always sit in the Overworld (their own scene: far and deep)
+  const FIXED = ["Ocean Monument", "Woodland Mansion", "Ancient City", "Trail Ruins", "Trial Chambers", "Sulfur Caves", "Unvisited Biomes"];
   const EXITS = { "Overworld Structure 1":"Overworld", "Overworld Structure 2":"Overworld", "Nether Structure 1":"The Nether", "Nether Structure 2":"The Nether", "The End Structure":"The End" };
   const DEFAULT = { "Overworld Structure 1":"Village", "Overworld Structure 2":"Pillager Outpost", "Nether Structure 1":"Nether Fortress", "Nether Structure 2":"Bastion Remnant", "The End Structure":"End City" };
   const DIMS = [
     { k:"Overworld", cls:"ow", ground:["grass", "grass"], blurb:"Where every run begins" },
+    { k:"Far and deep", cls:"fd", fixed:true, blurb:"Landmarks of the Overworld" },
     { k:"The Nether", cls:"ne", ground:["grass", "netherrack"], blurb:"Through an obsidian portal" },
     { k:"The End", cls:"en", ground:["grass", "endstone"], blurb:"Past the stronghold's portal" }];
-  const ORDER = ["Overworld", "Village", "Pillager Outpost", "The Nether", "Nether Fortress", "Bastion Remnant", "The End", "End City"];
+  const ORDER = ["Overworld", "Village", "Pillager Outpost", "Ocean Monument", "Woodland Mansion", "Ancient City", "Trail Ruins", "Trial Chambers", "Sulfur Caves", "Unvisited Biomes",
+    "The Nether", "Nether Fortress", "Bastion Remnant", "The End", "End City"];
   // advancement icons by what they're about (anything unmatched uses its region's block)
   const ADV_ICON = [
     [/diamond|cover me with/i, "gem", "diamondg"], [/netherite|debris|hidden in the depths|serious dedication/i, "gem", "scrap"], [/iron|hardware|suit up|getting an upgrade/i, "ingot", "iron"],
@@ -130,30 +143,45 @@
     [/wither|beacon/i, "wither", "wither"], [/nether|deeper|hot tourist|subspace|return to sender|uneasy|into fire|spooky/i, "fire", "fire"], [/pearl|end$|remote getaway|the city|sky's the limit|great view/i, "orb", "pearl"],
     [/husbandry|best friends|two by two|cow|seedy|balanced diet|bake|monster|hunter|lead/i, "meat", "meat"]];
   const REGION_ICON = { "Overworld":["grass", "grass"], "Village":["house", "house"], "Pillager Outpost":["tower", "tower"], "The Nether":["grass", "netherrack"], "Nether Fortress":["fortress", "fortress"],
-    "Bastion Remnant":["bastion", "bastion"], "The End":["grass", "endstone"], "End City":["endcity", "endcity"] };
-  const advIcon = (name, region) => { for(const [re, sh, pal] of ADV_ICON) if(re.test(name)) return [sh, pal]; return REGION_ICON[region] || ["grass", "grass"]; };
+    "Bastion Remnant":["bastion", "bastion"], "The End":["grass", "endstone"], "End City":["endcity", "endcity"], ...Object.fromEntries(FIXED.map(r => [r, null])) };
+  const advIcon = (name, region) => { for(const [re, sh, pal] of ADV_ICON) if(re.test(name)) return [sh, pal]; return REGION_ICON[region] || STRUCT[region] || ["grass", "grass"]; };
   const palOf = k => PAL[k] || { iron:TIER.iron, gold:TIER.gold, stonepick:{ ...TIER.stone, ...WOOD } }[k] || {};
 
-  let DATA = { regions:{}, kinds:{} }, REGION = {}, KIND = {};
+  let DATA = { versions:{}, kinds:{} }, REGION = {}, KIND = {};
+  // the world's regions differ between releases (the old Archipelago world, NeoForgeAP 2.0, 2.1, 2.2): use the release
+  // whose advancement names match this slot's best (ties go to the newest)
+  const regionMaps = new Map();
+  function regionsFor(t){
+    const key = t.locations.length + "|" + (t.locations[0] || {}).name;
+    if(regionMaps.has(key)) return regionMaps.get(key);
+    let best = null, score = -1;
+    for(const [v, regs] of Object.entries(DATA.versions)){
+      const map = {}; for(const [r, names] of Object.entries(regs)) for(const n of names) map[n] = r;
+      const hit = t.locations.reduce((a, l) => a + (l.name in map), 0);
+      if(hit >= score){ best = map; score = hit; }
+    }
+    regionMaps.set(key, best || REGION); return best || REGION;
+  }
 
   /* ---------- state ---------- */
   const mcache = new Map();
   function model(t){
     const key = t.slot + "|" + t.checked.length + "|" + t.items.length + "|" + (t.inLogic ? t.inLogic.size : -1) + "|" + (t.inLogicMaybe ? t.inLogicMaybe.size : -1);
     if(mcache.has(key)) return mcache.get(key);
-    const logic = t.inLogic, maybe = t.inLogicMaybe, R = new Map(ORDER.map(r => [r, { r, all:[], done:0, ready:[], maybe:[] }]));
+    const logic = t.inLogic, maybe = t.inLogicMaybe, R = new Map(ORDER.map(r => [r, { r, all:[], done:0, ready:[], maybe:[] }])), RG = regionsFor(t);
     for(const l of t.locations){
-      const s = R.get(REGION[l.name] || "Overworld"); s.all.push(l);
+      const s = R.get(RG[l.name]) || R.get("Overworld"); s.all.push(l);
       if(l.done){ s.done++; continue; }
       if(logic && logic.has(l.id)) s.ready.push(l); else if(maybe && maybe.has(l.id)) s.maybe.push(l);
     }
     const structs = (t.slotData || {}).structures || DEFAULT;
     const placed = {}; for(const d of DIMS) placed[d.k] = [];
     for(const [exit, st] of Object.entries(structs)) if(EXITS[exit] && R.has(st)) placed[EXITS[exit]].push(st);
+    placed["Far and deep"] = FIXED.filter(r => R.get(r).all.length);
     const ready = [...R.values()].reduce((n, s) => n + s.ready.length, 0), maybeN = [...R.values()].reduce((n, s) => n + s.maybe.length, 0);
     const doneOf = n => { const l = t.locations.find(x => x.name === n); return !!(l && l.done); };
     const m = { R, placed, logic:!!logic, ready, maybe:maybeN, done:t.locations.filter(l => l.done).length, total:t.locations.length,
-      dragon:doneOf("Free the End"), wither:doneOf("Withering Heights"), compassOn:t.items.some(i => /^Structure Compass/.test(i.name)) };
+      dragon:doneOf("Free the End"), wither:doneOf("Withering Heights"), compassOn:"structure_compasses" in (t.slotData || {}) ? !!t.slotData.structure_compasses : t.items.some(i => /^Structure Compass/.test(i.name)) ? true : null };
     mcache.set(key, m); if(mcache.size > 20) mcache.delete(mcache.keys().next().value);
     return m;
   }
@@ -227,16 +255,18 @@
     const compass = st => [`Structure Compass (${st})`, t.has(`Structure Compass (${st})`), [`Structure Compass (${st})`]];
     const scenes = DIMS.map(d => {
       const structs = m.placed[d.k], spots = [];
-      const n = 1 + structs.length + (d.k === "Overworld" ? 2 : 0);
+      if(d.fixed && !structs.length) return "";
+      const n = (d.fixed ? 0 : 1) + structs.length + (d.k === "Overworld" ? 2 : 0);
       const at = i => Math.round((i + .5) / n * 100);
       let i = 0;
       const nat = m.R.get(d.k);
       const dimNeeds = d.k === "The Nether" ? needList(t, portalNeeds(t, "nether")) : d.k === "The End" ? needList(t, portalNeeds(t, "end")) : null;
-      spots.push(spot(t, m, { k:d.k, title:d.k === "Overworld" ? "The Overworld" : d.k, img:big(...d.ground.map((x, j) => j ? PAL[x] : x), d.k, 64), s:nat, needs:dimNeeds, pos:at(i++) }));
+      if(!d.fixed) spots.push(spot(t, m, { k:d.k, title:d.k === "Overworld" ? "The Overworld" : d.k, img:big(...d.ground.map((x, j) => j ? PAL[x] : x), d.k, 64), s:nat, needs:dimNeeds, pos:at(i++) }));
       for(const st of structs){
         const s = m.R.get(st), [sh, pal] = STRUCT[st];
-        const rows = [compass(st)]; rows[0][0] += m.compassOn ? "" : " (if Structure Compasses is on)";
-        if(d.k !== "Overworld") rows.unshift([`Reach ${d.k}`, reached(d.k)]);
+        const rows = m.compassOn === false ? [] : [compass(st)]; if(rows.length && m.compassOn === null) rows[0][0] += " (if Structure Compasses is on)";
+        if(d.k !== "Overworld" && !d.fixed) rows.unshift([`Reach ${d.k}`, reached(d.k)]);
+        if(!rows.length) rows.push(["Gear to go adventuring", null]);
         spots.push(spot(t, m, { k:st, title:st, img:big(sh, PAL[pal], st, 64), s, needs:needList(t, rows), pos:at(i++) }));
       }
       if(d.k === "Overworld"){
@@ -246,13 +276,14 @@
           needs:needList(t, portalNeeds(t, "end")), pos:at(i++), sub:{ st:endLit ? "lit" : "cold", text:endLit ? "open" : "closed", note:endLit ? "The End is in reach." : "Find a stronghold with eyes of ender: blaze powder and ender pearls." } }));
       }
       const fx = d.cls === "ow" ? `<div class="mc-fx clouds">${[8, 46, 78].map((x, j) => `<i style="left:${x}%;--d:${j * 31}s"></i>`).join("")}</div>`
+        : d.cls === "fd" ? `<div class="mc-fx bubbles">${Array.from({ length:12 }, (_, j) => `<i style="left:${(j * 43) % 100}%;--d:${(j * 1.3) % 8}s"></i>`).join("")}</div>`
         : d.cls === "ne" ? `<div class="mc-fx ash">${Array.from({ length:16 }, (_, j) => `<i style="left:${(j * 41) % 100}%;--d:${(j * 1.7) % 9}s"></i>`).join("")}</div>`
         : `<div class="mc-fx stars">${Array.from({ length:26 }, (_, j) => `<i style="left:${(j * 37) % 100}%;top:${(j * 53) % 62}%;--d:${(j * .9) % 5}s"></i>`).join("")}</div>`;
-      const s = nat, total = [d.k, ...structs].reduce((a, r) => a + m.R.get(r).all.length, 0), done = [d.k, ...structs].reduce((a, r) => a + m.R.get(r).done, 0);
-      return `<section class="mc-dim ${d.cls}${d.k !== "Overworld" && !reached(d.k) && m.logic ? " far" : ""}"><header><h3>${esc(d.k)}</h3><span>${done}/${total} advancements</span></header>
+      const regs = d.fixed ? structs : [d.k, ...structs], total = regs.reduce((a, r) => a + m.R.get(r).all.length, 0), done = regs.reduce((a, r) => a + m.R.get(r).done, 0);
+      return `<section class="mc-dim ${d.cls}${!d.fixed && d.k !== "Overworld" && !reached(d.k) && m.logic ? " far" : ""}"><header><h3>${esc(d.k)}</h3><span>${done}/${total} advancements</span></header>
         <div class="mc-scene">${fx}<div class="mc-row">${spots.join("")}</div><div class="mc-floor"></div></div></section>`;
     }).join("");
-    const legend = `<p class="mc-legend"><span class="go">bobbing: advancements ready now</span>${m.maybe ? `<span class="mb">purple: maybe (depends on your combat difficulty or Structure Compasses setting)</span>` : ""}<span class="done">gold: all done</span><span>hover or tap anything in the world</span></p>`;
+    const legend = `<p class="mc-legend"><span class="go">bobbing: advancements ready now</span>${m.maybe ? `<span class="mb">purple: maybe (depends on combat difficulty or Structure Compasses, which seeds from before NeoForgeAP 2.1 don't record)</span>` : ""}<span class="done">gold: all done</span><span>hover or tap anything in the world</span></p>`;
     return `<div class="mc" style="--now:${NOW()}">${banner(t, m)}${scenes}${legend}${readyList(m)}</div>`;
   }
   function readyList(m){
@@ -260,7 +291,7 @@
     const rs = ORDER.map(r => m.R.get(r)).filter(s => s.ready.length || s.maybe.length);
     if(!rs.length) return `<section class="mc-sec"><h3>Ready now</h3><p class="mc-quiet">Nothing in reach right now. Wait for more items, or ask for a hint.</p></section>`;
     return `<section class="mc-sec"><h3>Ready now <small>${m.ready} advancement${m.ready === 1 ? "" : "s"} you can get${m.maybe ? `, ${m.maybe} maybe` : ""}</small></h3><div class="mc-cols">
-      ${rs.map(s => { const [sh, pal] = REGION_ICON[s.r]; return `<details class="mc-rc"${s.ready.length + s.maybe.length <= 8 ? " open" : ""}><summary>${big(sh, PAL[pal], "", 24)}<b>${esc(s.r)}</b><span>${s.ready.length ? `<em>${s.ready.length}</em>` : ""}${s.maybe.length ? `<i>${s.maybe.length}?</i>` : ""}</span></summary>
+      ${rs.map(s => { const [sh, pal] = REGION_ICON[s.r] || STRUCT[s.r]; return `<details class="mc-rc"${s.ready.length + s.maybe.length <= 8 ? " open" : ""}><summary>${big(sh, PAL[pal], "", 24)}<b>${esc(s.r)}</b><span>${s.ready.length ? `<em>${s.ready.length}</em>` : ""}${s.maybe.length ? `<i>${s.maybe.length}?</i>` : ""}</span></summary>
         <ul>${s.ready.map(l => `<li>${esc(l.name)}</li>`).join("")}${s.maybe.map(l => `<li class="mb">${esc(l.name)}</li>`).join("")}</ul></details>`; }).join("")}</div></section>`;
   }
 
@@ -277,7 +308,7 @@
         return `<li class="mc-adv ${kd} ${st}" title="${esc(l.name)}${kd === "challenge" ? " · unreasonable" : kd === "goal" ? " · hard" : kd === "post" ? " · after a boss" : ""}${st === "go" ? " · ready now" : st === "mb" ? " · maybe" : ""}">
           <span class="mc-frame"><img class="mc-px" src="${icon(sh, palOf(pal))}" alt="" width="32" height="32"></span><b>${esc(l.name)}</b></li>`; }).join("");
       if(!tiles) return "";
-      const [sh, pal] = REGION_ICON[s.r];
+      const [sh, pal] = REGION_ICON[s.r] || STRUCT[s.r];
       return `<section class="mc-tree"><header>${big(sh, PAL[pal], "", 28)}<h3>${esc(s.r)}</h3><span>${s.done}/${s.all.length}${s.ready.length ? ` · <em>${s.ready.length} ready</em>` : ""}${s.maybe.length ? ` · <i>${s.maybe.length} maybe</i>` : ""}</span></header><ul>${tiles}</ul></section>`;
     }).join("");
     const chip = (k, label) => `<button type="button" class="${filter === k ? "on" : ""}" data-mcf="${k}">${label}</button>`;
@@ -319,12 +350,12 @@
     slotData:true,
     async init(api){
       DATA = await api.json("data/minecraft.json");
-      for(const [r, names] of Object.entries(DATA.regions)) for(const n of names) REGION[n] = r;
+      for(const regs of Object.values(DATA.versions)) for(const [r, names] of Object.entries(regs)) for(const n of names) REGION[n] = r;   // newest last wins
       for(const k of ["dragon", "wither", "hard", "unreasonable"]) for(const n of DATA.kinds[k] || []) KIND[n] = k;
     },
     tabs:[{ id:"mc-world", label:"World", render:renderWorld }, { id:"mc-adv", label:"Advancements", render:renderAdv }, { id:"mc-inv", label:"Inventory", render:renderInv }],
     checksLabel:"Advancements by place",
-    locationGroup:n => REGION[n] || "Overworld",
+    locationGroup:n => REGION[n] || "Overworld",   // (all releases together; the World and Advancements tabs use the slot's own)
     groupOrder:ORDER,
     card(t){
       const m = model(t), g = goalOf(t), parts = [];
