@@ -23,7 +23,7 @@ import hashlib, importlib, json, traceback, logging, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AP = os.environ.get("AP_SOURCE") or os.path.join(HERE, "ap")
-GAMES = {"Stardew Valley", "Borderlands 2", "Spyro 2", "Ocarina of Time", "Pokemon Platinum", "Slay the Spire", "Slay the Spire II", "Satisfactory", "PathOfExile2"}
+GAMES = {"Stardew Valley", "Borderlands 2", "Spyro 2", "Ocarina of Time", "Pokemon Platinum", "Slay the Spire", "Slay the Spire II", "Satisfactory", "PathOfExile2", "Dark Souls III", "Dark Souls Remastered"}
 EXTERNAL = {
     "Borderlands 2": {"repo": "EdricY/Bouncy-Loot-God", "path": "worlds/borderlands2", "folder": "borderlands2",
                       "version": lambda sd: str(sd.get("version") or "")},
@@ -34,6 +34,9 @@ EXTERNAL = {
     # slot data has no world version, only the mod's protocol version: follow the repo's release branch for it
     # slot data has no world version: follow the repo's release branch, refetching when its newest commit changes
     "Slay the Spire": {"repo": "cjmang/StS-AP-World", "path": "worlds/spire", "folder": "spire", "branch": "sts"},
+    # slot data names the world's API version, which is also the release tag
+    "Dark Souls Remastered": {"repo": "ArsonAssassin/DSAP", "path": "apworld/dsr", "folder": "dsr",
+                              "version": lambda sd: str(sd.get("apworld_api_version") or "")},
     "PathOfExile2": {"repo": "IhleMa/poe2-apworld", "path": "worlds/PathOfExile2", "folder": "PathOfExile2", "branch": "main"},
     # slot data has the world version, but the repo tags its releases by the mod's version: find the tag that has it
     "Slay the Spire II": {"repo": "dlueben1/Slay-the-Spire-2-Archipelago", "path": "world/spire2", "folder": "spire2",
@@ -172,6 +175,69 @@ def _oot_unsupported(sd):
     return None
 
 
+def _absent(world_locs, locations):
+    """Location names a world could randomize that this slot doesn't have: the ones its settings left vanilla."""
+    have = set(locations)
+    return [n for n, i in world_locs if i not in have]
+
+
+def _ds3_options(sd, locations=()):
+    from worlds.dark_souls_3 import DarkSouls3World
+    o = dict(sd.get("options") or {})
+    o["smooth_soul_items"] = o.pop("smooth_soul_locations", 1)
+    o["smooth_upgrade_items"] = o.pop("smooth_upgrade_locations", 1)
+    try:
+        o["random_enemy_preset"] = json.loads(sd.get("random_enemy_preset") or "{}")
+    except ValueError:
+        pass
+    if locations:
+        # Locations left vanilla ("do not randomize") still count as checks and hand out their own item, so they look
+        # like any other; only the three that would be missable copies of a key item drop out. Leave those out too.
+        # (Any other vanilla location is then taken as randomized: its item counts once it's been picked up and sent,
+        # which can only make the tracker a little cautious, never wrong.)
+        ids = DarkSouls3World.location_name_to_id
+        gone = _absent([(n, ids[n]) for n in DarkSouls3World.missable_dupe_prog_locs if n in ids], locations)
+        if gone:
+            o["excluded_location_behavior"] = "do_not_randomize"
+            o["exclude_locations"] = sorted(gone)
+    return o
+
+
+def _ds3_fix(sd):
+    # with enemies randomized, Yhorm left in his own arena is written as null, which the world's tracker support can't read
+    if (sd.get("options") or {}).get("randomize_enemies") and not sd.get("yhorm"):
+        sd = dict(sd, yhorm="Yhorm the Giant 3900800")
+    return sd
+
+
+def _ds3_variant(w, k, step):
+    """Late Basin of Vows and Late DLC only add requirements and slot data doesn't record them: rebuild once with both
+    off and once with both at their latest. Checks only the first allows come out as "maybe"."""
+    if step == "generate_early":
+        w.options.late_basin_of_vows.value = 2 * k
+        w.options.late_dlc.value = 2 * k
+
+
+def _dsr_options(sd, locations=()):
+    from worlds.dsr import DSRWorld
+    from worlds.dsr.Locations import location_tables, location_skip_categories, location_locked_categories, DSRLocationCategory
+    o = dict(sd.get("options") or {})
+    if locations:
+        cats = {DSRLocationCategory.BOSS, DSRLocationCategory.ITEM_LOT}
+        if o.get("fogwall_sanity"):
+            cats.add(DSRLocationCategory.FOG_WALL)
+        if o.get("boss_fogwall_sanity"):
+            cats.add(DSRLocationCategory.BOSS_FOG_WALL)
+        ids = DSRWorld.location_name_to_id
+        cand = [(l.name, ids[l.name]) for t in location_tables.values() for l in t
+                if l.category in cats and l.category not in location_skip_categories and l.category not in location_locked_categories and l.name in ids]
+        gone = _absent(cand, locations)
+        if gone:
+            o["excluded_location_behavior"] = "do_not_randomize"
+            o["exclude_locations"] = sorted(gone)
+    return o
+
+
 # Worlds whose Universal Tracker support doesn't restore everything by itself (or that have none): options to apply
 # from slot data, and a fix-up after generate_early.
 ADAPT = {"Spyro 2": {"options": _spyro_options, "after_early": _spyro_after_early},
@@ -184,7 +250,10 @@ ADAPT = {"Spyro 2": {"options": _spyro_options, "after_early": _spyro_after_earl
          # "early buildings" gates, which depend on placement options that slot data doesn't record
          "Satisfactory": {"fake": True},
          # a Manual world built for Universal Tracker: options, class and starting picks all come back from slot data
-         "PathOfExile2": {"fake": True}}
+         "PathOfExile2": {"fake": True},
+         # options from slot data, plus the ones it leaves out read off which locations the slot has
+         "Dark Souls III": {"options": _ds3_options, "fix": _ds3_fix, "variant": _ds3_variant, "samples": 2},
+         "Dark Souls Remastered": {"options": _dsr_options}}
 
 warnings.filterwarnings("ignore")
 os.environ.setdefault("SKIP_REQUIREMENTS_UPDATE", "1")
@@ -301,6 +370,8 @@ def solve(req):
         return {"slot": slot, "error": f"no logic for {game}"}
     if game in EXTERNAL and fetch_world(game, req["slot_data"]):
         return {"slot": slot, "restart": True}
+    if "fix" in ADAPT.get(game, {}):
+        req = dict(req, slot_data=ADAPT[game]["fix"](req["slot_data"]))
     why = ADAPT.get(game, {}).get("unsupported", lambda sd: None)(req["slot_data"])
     if why:
         return {"slot": slot, "unsupported": why}
