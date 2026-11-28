@@ -1,6 +1,13 @@
-/* Minecraft tracker: goal (egg shards, advancements, bosses), gear tiers, recipes, compasses,
-   books and resources, drawn as original 16x16 pixel icons (no game textures). Advancement
-   regions come from data/advancements.json (from the Minecraft Archipelago world, MIT licence). */
+/* Minecraft tracker (Archipelago's Minecraft world; it left the main release after 0.6.1 and is installed as an apworld).
+   World: the Overworld, the Nether and the End as little scenes, with each structure standing in the dimension your seed put
+   it in, the two portals, and everything bobbing that you can get right now. Hover or tap any of it for its advancements or
+   for what it still needs. Advancements: every advancement in its frame (task, hard, unreasonable, after a boss), ready ones
+   glowing. Inventory: gear tiers, recipes, compasses, books and resources in the game's grey slots.
+   What's in logic comes from Archipelago itself: the relay rebuilds the player's world from slot data (relay/ap_logic.py).
+   Combat difficulty and Structure Compasses aren't in slot data, so "ready" assumes the strictest (easy combat, compasses
+   needed) and anything only looser settings allow shows as "maybe".
+   Everything is drawn as original 16x16 pixel art (no game textures). Advancement regions and categories come from
+   data/minecraft.json (from the Minecraft Archipelago world, MIT licence). */
 (() => {
   /* original 16×16 pixel icons; K = outline, other letters map to each icon's palette */
   const K0="#1d1a1c";
@@ -73,65 +80,257 @@
     [/netherite/i,"gem","scrap","Netherite Scrap"],[/lapis/i,"gem","lapis","Lapis Lazuli"],[/ender pearl/i,"orb","pearl","Ender Pearls"],[/arrow/i,"arrow","arrow","Arrows"],
     [/porkchop/i,"meat","meat","Porkchops"],[/rotten flesh/i,"meat","flesh","Rotten Flesh"],[/\bxp\b/i,"orb","xp","Experience"]
   ];
-  const ORDER = ["Overworld","Village","Pillager Outpost","The Nether","Nether Fortress","Bastion Remnant","The End","End City","Other advancements"];
-  let REGION = {};
 
-  function stackTotal(t, re){ let total = 0; for(const it of t.items) if(re.test(it.name)){ const m = /^(\d+)\s/.exec(it.name); total += m ? +m[1] : 1; } return total; }
+  /* ---------- more original pixel art: structures, portals, bosses, blocks ---------- */
+  Object.assign(SHAPES, {
+    house:["","........KK","......KKRRKK",".....KRRRRrK","....KRRRRRRrK","...KRRRRRRRRrK","..KRRRRRRRRRRrK",".KKKKKKKKKKKKKKK","..KLWWWWWWWWWLK","..KLWGGWWWWWWLK","..KLWGGWWWDDWLK","..KLWWWWWWDDWLK","..KLwwwwwwDDwLK","..KKKKKKKKKKKKK"],
+    tower:["...........K","...........KFFK","...........KFfK","...KKKKKKKKKFFK","...KLLLLLLLLKK","...KKKKKKKKKK","....KWWWWWWK","....KWGWWGWK","....KWWWWWWK","....KLLLLLLK","....KWWWWWWK","....KWGWWGWK","....KWWWWWWK","....KWWDDWWK","....KLLDDLLK","....KKKKKKKK"],
+    fortress:["","","..KKK......KKK","..KNK......KNK",".KKNKKKKKKKKNKK",".KhhhhhhhhhhhhK",".KNNNNNNNNNNNNK",".KNnNNnNNnNNnNK",".KNNNKKKKKKNNNK",".KNNK......KNNK",".KNK........KNK",".KNK........KNK",".KNK........KNK",".KNK........KNK",".KKK........KKK"],
+    bastion:["","..KKK..KKK..KKK","..KBK..KBK..KBK","..KBKKKKBKKKKBK","..KBBBBBBBBBBBK","..KBbBBBBBBBbBK","..KBBBYBBYBBBBK","..KBBBBBBBBBBBK","..KBbBBKKKBBbBK","..KBBBK...KBBBK","..KBBBK...KBBBK","..KBBYK...KYBBK","..KBBBK...KBBBK","..KKKKK...KKKKK"],
+    endcity:[".......KK","......KPPK",".....KPPPPK","....KKKKKKKK",".....KPPPPK",".....KPGGPK","...KKKKKKKKKK","....KPPPPPPK","....KPpPPpPK","....KPPGGPPK","....KPPPPPPK","....KPpPPpPK","...KKKKKKKKKK","....KPPPPPPK","....KPPDDPPK","....KKKKKKKK"],
+    portal:["...KKKKKKKKKK","...KOOOOOOOOK","...KOVvVVvVOK","...KOvVVvVVOK","...KOVVvVVvOK","...KOVvVVvVOK","...KOvVVvVVOK","...KOVVvVVvOK","...KOVvVVvVOK","...KOvVVvVVOK","...KOVVvVVvOK","...KOVvVVvVOK","...KOOOOOOOOK","...KKKKKKKKKK"],
+    endportal:["","..KKKKKKKKKKKK","..KEeEEeEEeEEK","..KEKKKKKKKKEK","..KeKSSsSSSKeK","..KEKSSSSsSKEK","..KEKsSSSSSKEK","..KeKSSSsSSKeK","..KEKSsSSSSKEK","..KEKKKKKKKKEK","..KEeEEeEEeEEK","..KKKKKKKKKKKK"],
+    dragon:["","....KKKKKKKK","...KDDDDDDDDK","..KDdDDDDDDdDK","..KDPPDDDDPPDK","..KDDDDDDDDDDK","..KDDDDDDDDDDKKK","..KDdDDDDDDDDDDK","..KDDDDDDDDDDDDK","..KDDKDDDDKDDDDK","..KDDDDDDDDDDDK","...KKKKKKKKKKK"],
+    wither:["","...KKKKKKKKKK","..KSSSSSSSSSSK","..KSsSSSSSSsSK","..KSKKSSSSKKSK","..KSKKSSSSKKSK","..KSSSSKKSSSSK","..KSSSSSSSSSSK","..KSKSKSKSKSSK","...KSSSSSSSSK","....KKKKKKKK"],
+    grass:["","..KKKKKKKKKKKK","..KGGgGGGgGGGK","..KgGGGgGGGgGK","..KGgDGGgDGgGK","..KDDDDgDDDDDK","..KDdDDDDDdDDK","..KDDDDdDDDDDK","..KDDdDDDDDdDK","..KDDDDDDdDDDK","..KdDDDDDDDDDK","..KKKKKKKKKKKK"]
+  });
+  Object.assign(PAL, {
+    house:{R:"#8a4a2a",r:"#5e2f17",W:"#c8a46a",w:"#9c7a44",L:"#6b4520",D:"#5c3a1a",G:"#a8d8ff"},
+    tower:{W:"#5a3d25",L:"#3b2a1a",G:"#15100c",D:"#2a1c10",F:"#e8e8e8",f:"#3a3a3a"},
+    fortress:{N:"#4a2026",n:"#2e1216",h:"#6e3238"},
+    bastion:{B:"#3b3640",b:"#25212a",Y:"#e8c33a"},
+    endcity:{P:"#b48bb4",p:"#80588a",G:"#f1e6ff",D:"#3a2440"},
+    portalOn:{O:"#1c1030",o:"#2e1d4a",V:"#8a3cff",v:"#c58bff"}, portalOff:{O:"#1c1030",o:"#2e1d4a"},
+    endOn:{E:"#d8d49a",e:"#2f7a5a",S:"#0b0b1a",s:"#7fe0ff"}, endOff:{E:"#d8d49a",e:"#a9a676",S:"#3a3a2e",s:"#3a3a2e"},
+    dragon:{D:"#202024",d:"#3a3a40",P:"#c45cff"}, wither:{S:"#2f2f33",s:"#4a4a50"},
+    grass:{G:"#7ccf4a",g:"#5aa832",D:"#8a5a32",d:"#6b4520"}, netherrack:{G:"#8e2f2f",g:"#6e2020",D:"#7a2626",d:"#5a1a1a"},
+    endstone:{G:"#e8e4a8",g:"#cfc98a",D:"#dcd79a",d:"#bdb77a"}
+  });
+  const big = (shape, pal, alt, size = 64) => `<img class="mc-px" src="${icon(shape, pal)}" alt="${alt ? esc(alt) : ""}" width="${size}" height="${size}">`;
+  const esc = APTracker.esc;
+  const NOW = () => (Date.now() / 1000 % 86400).toFixed(2);
 
-  function panel(t){
-    const e = t.esc, sd = t.slotData || {}, pool = t.itemNames;
+  /* ---------- the world's layout ---------- */
+  const STRUCT = { "Village":["house", "house"], "Pillager Outpost":["tower", "tower"], "Nether Fortress":["fortress", "fortress"], "Bastion Remnant":["bastion", "bastion"], "End City":["endcity", "endcity"] };
+  const EXITS = { "Overworld Structure 1":"Overworld", "Overworld Structure 2":"Overworld", "Nether Structure 1":"The Nether", "Nether Structure 2":"The Nether", "The End Structure":"The End" };
+  const DEFAULT = { "Overworld Structure 1":"Village", "Overworld Structure 2":"Pillager Outpost", "Nether Structure 1":"Nether Fortress", "Nether Structure 2":"Bastion Remnant", "The End Structure":"End City" };
+  const DIMS = [
+    { k:"Overworld", cls:"ow", ground:["grass", "grass"], blurb:"Where every run begins" },
+    { k:"The Nether", cls:"ne", ground:["grass", "netherrack"], blurb:"Through an obsidian portal" },
+    { k:"The End", cls:"en", ground:["grass", "endstone"], blurb:"Past the stronghold's portal" }];
+  const ORDER = ["Overworld", "Village", "Pillager Outpost", "The Nether", "Nether Fortress", "Bastion Remnant", "The End", "End City"];
+  // advancement icons by what they're about (anything unmatched uses its region's block)
+  const ADV_ICON = [
+    [/diamond|cover me with/i, "gem", "diamondg"], [/netherite|debris|hidden in the depths|serious dedication/i, "gem", "scrap"], [/iron|hardware|suit up|getting an upgrade/i, "ingot", "iron"],
+    [/stone age|time to mine|getting wood|minecraft$|benchmaking/i, "pick", "stonepick"], [/fish|tactical/i, "rod", "rod"], [/bow|arrow|sniper|bullseye|take aim|arbal|betsy|frightening|two birds|shot/i, "bow", "bow"],
+    [/brew|cocktail|potion|furious/i, "bottle", "potion"], [/enchant/i, "book", "book"], [/dream|bed/i, "bed", "bed"], [/bee|sticky|honey/i, "bee", "bee"],
+    [/trade|emerald|deal|hired help|star trader/i, "gem", "emerald"], [/zombie doctor|flesh/i, "meat", "flesh"], [/bucket|hot stuff|axolotl|tadpole/i, "bucket", "bucket"],
+    [/shield|not today/i, "shield", "shield"], [/pigs fly|saddle|boat has legs|this boat/i, "saddle", "saddle"], [/spyglass|is it a/i, "spyglass", "spyglass"],
+    [/oh shiny|bastion|gold|those were the days|war pigs|cover me in/i, "ingot", "gold"], [/free the end|next generation|dragon|end\.\.\. again|mint/i, "dragon", "dragon"],
+    [/wither|beacon/i, "wither", "wither"], [/nether|deeper|hot tourist|subspace|return to sender|uneasy|into fire|spooky/i, "fire", "fire"], [/pearl|end$|remote getaway|the city|sky's the limit|great view/i, "orb", "pearl"],
+    [/husbandry|best friends|two by two|cow|seedy|balanced diet|bake|monster|hunter|lead/i, "meat", "meat"]];
+  const REGION_ICON = { "Overworld":["grass", "grass"], "Village":["house", "house"], "Pillager Outpost":["tower", "tower"], "The Nether":["grass", "netherrack"], "Nether Fortress":["fortress", "fortress"],
+    "Bastion Remnant":["bastion", "bastion"], "The End":["grass", "endstone"], "End City":["endcity", "endcity"] };
+  const advIcon = (name, region) => { for(const [re, sh, pal] of ADV_ICON) if(re.test(name)) return [sh, pal]; return REGION_ICON[region] || ["grass", "grass"]; };
+  const palOf = k => PAL[k] || { iron:TIER.iron, gold:TIER.gold, stonepick:{ ...TIER.stone, ...WOOD } }[k] || {};
+
+  let DATA = { regions:{}, kinds:{} }, REGION = {}, KIND = {};
+
+  /* ---------- state ---------- */
+  const mcache = new Map();
+  function model(t){
+    const key = t.slot + "|" + t.checked.length + "|" + t.items.length + "|" + (t.inLogic ? t.inLogic.size : -1) + "|" + (t.inLogicMaybe ? t.inLogicMaybe.size : -1);
+    if(mcache.has(key)) return mcache.get(key);
+    const logic = t.inLogic, maybe = t.inLogicMaybe, R = new Map(ORDER.map(r => [r, { r, all:[], done:0, ready:[], maybe:[] }]));
+    for(const l of t.locations){
+      const s = R.get(REGION[l.name] || "Overworld"); s.all.push(l);
+      if(l.done){ s.done++; continue; }
+      if(logic && logic.has(l.id)) s.ready.push(l); else if(maybe && maybe.has(l.id)) s.maybe.push(l);
+    }
+    const structs = (t.slotData || {}).structures || DEFAULT;
+    const placed = {}; for(const d of DIMS) placed[d.k] = [];
+    for(const [exit, st] of Object.entries(structs)) if(EXITS[exit] && R.has(st)) placed[EXITS[exit]].push(st);
+    const ready = [...R.values()].reduce((n, s) => n + s.ready.length, 0), maybeN = [...R.values()].reduce((n, s) => n + s.maybe.length, 0);
+    const doneOf = n => { const l = t.locations.find(x => x.name === n); return !!(l && l.done); };
+    const m = { R, placed, logic:!!logic, ready, maybe:maybeN, done:t.locations.filter(l => l.done).length, total:t.locations.length,
+      dragon:doneOf("Free the End"), wither:doneOf("Withering Heights"), compassOn:t.items.some(i => /^Structure Compass/.test(i.name)) };
+    mcache.set(key, m); if(mcache.size > 20) mcache.delete(mcache.keys().next().value);
+    return m;
+  }
+  const stateOf = (m, s) => !s.all.length ? "none" : s.done === s.all.length ? "done" : s.ready.length ? "go" : s.maybe.length ? "mb" : m.logic ? "shut" : "plain";
+  const goalOf = t => { const sd = t.slotData || {};
+    return { adv:sd.advancement_goal || 0, shards:sd.egg_shards_required || 0, avail:sd.egg_shards_available || 0,
+      bosses:{ ender_dragon:["dragon"], wither:["wither"], both:["dragon", "wither"], none:[] }[sd.required_bosses] || [] }; };
+  // what opens each part of the world (shown when it's still out of reach)
+  const ironIngots = t => t.has("Progressive Tools") && t.has("Progressive Resource Crafting");
+  function portalNeeds(t, which){
+    if(which === "nether") return [["Flint and Steel", t.has("Flint and Steel")], ["Bucket (or diamond tools)", t.has("Bucket") || t.count("Progressive Tools") >= 3, ["Bucket", "Progressive Tools"]],
+      ["Iron ingots: tools and resource crafting", ironIngots(t), ["Progressive Tools", "Progressive Resource Crafting"]]];
+    return [["Brewing", t.has("Brewing")], [`3 Ender Pearls ×4 (${Math.min(4, t.count("3 Ender Pearls"))}/4)`, t.count("3 Ender Pearls") >= 4, ["3 Ender Pearls"]], ["Blaze rods from a Nether Fortress", null]];
+  }
+
+  /* ---------- banner ---------- */
+  function banner(t, m){
+    const g = goalOf(t), shards = t.count("Dragon Egg Shard"), lvl = m.done, pct = g.adv ? Math.min(100, lvl / g.adv * 100) : 100;
+    const clouds = [[4, 18, 1.4], [38, 8, 1], [70, 22, 1.2]].map(([x, y, s], i) => `<i style="left:${x}%;top:${y}px;--s:${s};--d:${i * 23}s"></i>`).join("");
+    const parts = [];
+    if(g.adv) parts.push(`<b>${g.adv}</b> advancements`);
+    if(g.shards) parts.push(`<b>${g.shards}</b> dragon egg shard${g.shards > 1 ? "s" : ""}`);
+    for(const b of g.bosses) parts.push(b === "dragon" ? "the <b>Ender Dragon</b>" : "the <b>Wither</b>");
+    const eggs = g.shards || g.avail ? `<div class="mc-eggs"${t.hint(["Dragon Egg Shard"], "Dragon egg shards")}>${Array.from({ length:Math.max(g.avail, g.shards, shards) }, (_, i) =>
+      `<img class="mc-px${i < shards ? "" : " off"}${g.shards && i === g.shards - 1 ? " need" : ""}" src="${icon("egg", PAL.egg)}" alt="" width="26" height="26">`).join("")}<span>${shards}${g.shards ? `/${g.shards}` : ""} egg shards</span></div>` : "";
+    const boss = k => { const req = g.bosses.includes(k), done = k === "dragon" ? m.dragon : m.wither;
+      return `<span class="mc-boss${done ? " done" : ""}${req ? " req" : ""}" title="${k === "dragon" ? "Ender Dragon" : "Wither"}${req ? " (part of the goal)" : ""}: ${done ? (k === "dragon" ? "freed the End" : "summoned") : "not yet"}">${big(k, PAL[k], "", 34)}</span>`; };
+    return `<header class="mc-sky${t.goal ? " won" : ""}"><div class="mc-clouds" aria-hidden="true">${clouds}</div><div class="mc-sun" aria-hidden="true"></div>
+      <div class="mc-hero">${big("grass", PAL.grass, "", 72)}<div><small>Archipelago · Minecraft</small><h2>${t.goal ? "Victory!" : esc(t.name || "Minecraft")}</h2>
+        <p>${t.goal ? "Goal complete." : parts.length ? `Goal: ${parts.join(", ")}.` : "Goal: defeat the Ender Dragon."}${!t.goal && t.logicGoal ? ` <em>Everything for the goal is in reach.</em>` : ""}</p>
+        ${eggs}${m.logic ? "" : `<p class="mc-note">${t.logicNote ? esc(t.logicNote) : `"Ready now" needs exact logic on the server: run <code>tracker update</code> in the console.`}</p>`}</div></div>
+      <div class="mc-stats">${m.logic ? `<div class="go"><b>${m.ready}</b><span>ready now</span></div>` : ""}${m.maybe ? `<div class="mb"><b>${m.maybe}</b><span>maybe</span></div>` : ""}
+        <div class="mc-bosses">${boss("dragon")}${boss("wither")}</div></div>
+      <div class="mc-xpbar" title="${lvl} of ${g.adv || m.total} advancements"><span class="mc-lvl">${lvl}</span><div><i style="width:${pct}%"></i></div><small>${g.adv ? `${lvl} / ${g.adv} for the goal` : `${lvl} / ${m.total}`}</small></div>
+      <div class="mc-ground" aria-hidden="true"></div></header>`;
+  }
+
+  /* ---------- World ---------- */
+  let openSpot = null;
+  function toggle(e){
+    if(e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    const hot = e.target.closest && e.target.closest(".mc-spot");
+    if(hot && e.target.closest(".mc-pop") && e.type === "click") return;
+    if(e.type === "keydown"){ if(!hot) return; e.preventDefault(); }
+    const k = hot ? hot.dataset.k : null;
+    openSpot = k && openSpot !== k ? k : null;
+    for(const h of document.querySelectorAll(".mc-spot")){ const on = h.dataset.k === openSpot; h.classList.toggle("open", on); h.setAttribute("aria-expanded", on); }
+  }
+  document.addEventListener("click", toggle);
+  document.addEventListener("keydown", toggle);
+
+  const advList = (arr, cls) => arr.slice(0, 10).map(l => `<li class="${cls}">${esc(l.name)}</li>`).join("") + (arr.length > 10 ? `<li class="more">+${arr.length - 10} more</li>` : "");
+  const needList = (t, rows) => `<ul class="mc-need">${rows.map(([label, ok, items]) => `<li class="${ok ? "on" : ok === null ? "info" : ""}"${!ok && items ? t.hint(items, label) : ""}>${ok ? "✔" : ok === null ? "•" : "✖"} ${esc(label)}</li>`).join("")}</ul>`;
+  function spot(t, m, { k, title, img, s, needs, pos, sub }){
+    const st = s ? stateOf(m, s) : sub.st, open = openSpot === k;
+    const ready = s ? s.ready.length : 0, mb = s ? s.maybe.length : 0;
+    const label = s ? (st === "done" ? "all done" : ready ? `${ready} ready` : mb ? `${mb} maybe` : st === "shut" ? (s.done ? "nothing ready" : "out of reach") : `${s.done}/${s.all.length}`) : sub.text;
+    const body = s ? `${ready ? `<ul class="mc-plist">${advList(s.ready, "go")}</ul>` : ""}${mb ? `<ul class="mc-plist">${advList(s.maybe, "mb")}</ul>` : ""}
+        ${st === "done" ? `<p class="mc-quiet">Every advancement here is done.</p>` : ""}${st === "shut" || st === "plain" ? `<p class="mc-quiet">${st === "shut" ? (s.done ? "Nothing more in reach here right now. Still to do:" : "Nothing in reach here yet. Still to do:") : "Still to do:"}</p><ul class="mc-plist">${advList(s.all.filter(l => !l.done), "todo")}</ul>` : ""}
+        ${(st === "shut" || st === "plain" || (st === "mb" && !ready)) && needs ? `<p class="mc-quiet">To get in:</p>${needs}` : ""}`
+      : `${needs || ""}${sub.note ? `<p class="mc-quiet">${sub.note}</p>` : ""}`;
+    return `<div class="mc-spot ${st}${open ? " open" : ""}" data-k="${esc(k)}" style="left:${pos}%" tabindex="0" role="button" aria-expanded="${open}" aria-label="${esc(title)}: ${esc(label)}">
+      <span class="mc-art">${img}${ready ? `<em class="mc-cnt">${ready}</em>` : ""}</span><span class="mc-sign"><b>${esc(title)}</b><small>${esc(label)}</small></span>
+      <div class="mc-pop${pos > 60 ? " l" : pos < 22 ? " r" : ""}"><header><b>${esc(title)}</b>${s ? `<span>${ready ? `<em>${ready} ready</em> · ` : ""}${mb ? `<i>${mb} maybe</i> · ` : ""}${s.done}/${s.all.length} done</span>` : ""}</header>${body}</div></div>`;
+  }
+  function renderWorld(t){
+    const m = model(t);
+    const reached = r => { const s = m.R.get(r); return s.done > 0 || s.ready.length > 0; };
+    const netherLit = m.logic ? reached("The Nether") : portalNeeds(t, "nether").every(r => r[1]);
+    const endLit = m.logic ? reached("The End") : false;
+    const compass = st => [`Structure Compass (${st})`, t.has(`Structure Compass (${st})`), [`Structure Compass (${st})`]];
+    const scenes = DIMS.map(d => {
+      const structs = m.placed[d.k], spots = [];
+      const n = 1 + structs.length + (d.k === "Overworld" ? 2 : 0);
+      const at = i => Math.round((i + .5) / n * 100);
+      let i = 0;
+      const nat = m.R.get(d.k);
+      const dimNeeds = d.k === "The Nether" ? needList(t, portalNeeds(t, "nether")) : d.k === "The End" ? needList(t, portalNeeds(t, "end")) : null;
+      spots.push(spot(t, m, { k:d.k, title:d.k === "Overworld" ? "The Overworld" : d.k, img:big(...d.ground.map((x, j) => j ? PAL[x] : x), d.k, 64), s:nat, needs:dimNeeds, pos:at(i++) }));
+      for(const st of structs){
+        const s = m.R.get(st), [sh, pal] = STRUCT[st];
+        const rows = [compass(st)]; rows[0][0] += m.compassOn ? "" : " (if Structure Compasses is on)";
+        if(d.k !== "Overworld") rows.unshift([`Reach ${d.k}`, reached(d.k)]);
+        spots.push(spot(t, m, { k:st, title:st, img:big(sh, PAL[pal], st, 64), s, needs:needList(t, rows), pos:at(i++) }));
+      }
+      if(d.k === "Overworld"){
+        spots.push(spot(t, m, { k:"portal-nether", title:"Nether Portal", img:`<span class="mc-portal${netherLit ? " lit" : ""}">${big("portal", netherLit ? PAL.portalOn : PAL.portalOff, "Nether portal", 64)}</span>`,
+          needs:needList(t, portalNeeds(t, "nether")), pos:at(i++), sub:{ st:netherLit ? "lit" : "cold", text:netherLit ? "lit" : "unlit", note:netherLit ? "The way to the Nether is open." : "" } }));
+        spots.push(spot(t, m, { k:"portal-end", title:"End Portal", img:`<span class="mc-portal end${endLit ? " lit" : ""}">${big("endportal", endLit ? PAL.endOn : PAL.endOff, "End portal", 64)}</span>`,
+          needs:needList(t, portalNeeds(t, "end")), pos:at(i++), sub:{ st:endLit ? "lit" : "cold", text:endLit ? "open" : "closed", note:endLit ? "The End is in reach." : "Find a stronghold with eyes of ender: blaze powder and ender pearls." } }));
+      }
+      const fx = d.cls === "ow" ? `<div class="mc-fx clouds">${[8, 46, 78].map((x, j) => `<i style="left:${x}%;--d:${j * 31}s"></i>`).join("")}</div>`
+        : d.cls === "ne" ? `<div class="mc-fx ash">${Array.from({ length:16 }, (_, j) => `<i style="left:${(j * 41) % 100}%;--d:${(j * 1.7) % 9}s"></i>`).join("")}</div>`
+        : `<div class="mc-fx stars">${Array.from({ length:26 }, (_, j) => `<i style="left:${(j * 37) % 100}%;top:${(j * 53) % 62}%;--d:${(j * .9) % 5}s"></i>`).join("")}</div>`;
+      const s = nat, total = [d.k, ...structs].reduce((a, r) => a + m.R.get(r).all.length, 0), done = [d.k, ...structs].reduce((a, r) => a + m.R.get(r).done, 0);
+      return `<section class="mc-dim ${d.cls}${d.k !== "Overworld" && !reached(d.k) && m.logic ? " far" : ""}"><header><h3>${esc(d.k)}</h3><span>${done}/${total} advancements</span></header>
+        <div class="mc-scene">${fx}<div class="mc-row">${spots.join("")}</div><div class="mc-floor"></div></div></section>`;
+    }).join("");
+    const legend = `<p class="mc-legend"><span class="go">bobbing: advancements ready now</span>${m.maybe ? `<span class="mb">purple: maybe (depends on your combat difficulty or Structure Compasses setting)</span>` : ""}<span class="done">gold: all done</span><span>hover or tap anything in the world</span></p>`;
+    return `<div class="mc" style="--now:${NOW()}">${banner(t, m)}${scenes}${legend}${readyList(m)}</div>`;
+  }
+  function readyList(m){
+    if(!m.logic) return "";
+    const rs = ORDER.map(r => m.R.get(r)).filter(s => s.ready.length || s.maybe.length);
+    if(!rs.length) return `<section class="mc-sec"><h3>Ready now</h3><p class="mc-quiet">Nothing in reach right now. Wait for more items, or ask for a hint.</p></section>`;
+    return `<section class="mc-sec"><h3>Ready now <small>${m.ready} advancement${m.ready === 1 ? "" : "s"} you can get${m.maybe ? `, ${m.maybe} maybe` : ""}</small></h3><div class="mc-cols">
+      ${rs.map(s => { const [sh, pal] = REGION_ICON[s.r]; return `<details class="mc-rc"${s.ready.length + s.maybe.length <= 8 ? " open" : ""}><summary>${big(sh, PAL[pal], "", 24)}<b>${esc(s.r)}</b><span>${s.ready.length ? `<em>${s.ready.length}</em>` : ""}${s.maybe.length ? `<i>${s.maybe.length}?</i>` : ""}</span></summary>
+        <ul>${s.ready.map(l => `<li>${esc(l.name)}</li>`).join("")}${s.maybe.map(l => `<li class="mb">${esc(l.name)}</li>`).join("")}</ul></details>`; }).join("")}</div></section>`;
+  }
+
+  /* ---------- Advancements ---------- */
+  let filter = "all";
+  document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-mcf]"); if(!b) return; filter = b.dataset.mcf; APTracker.refresh(); });
+  function renderAdv(t){
+    const m = model(t), kinds = goalOf(t);
+    const kindOf = n => KIND[n] === "unreasonable" ? "challenge" : KIND[n] === "hard" ? "goal" : (KIND[n] === "dragon" || KIND[n] === "wither") ? "post" : "task";
+    const groups = ORDER.map(r => m.R.get(r)).filter(s => s.all.length).map(s => {
+      const tiles = s.all.filter(l => filter === "all" || (filter === "ready" ? !l.done && (m.logic ? s.ready.includes(l) || s.maybe.includes(l) : true) : !l.done)).map(l => {
+        const st = l.done ? "done" : s.ready.includes(l) ? "go" : s.maybe.includes(l) ? "mb" : m.logic ? "shut" : "";
+        const [sh, pal] = advIcon(l.name, s.r), kd = kindOf(l.name);
+        return `<li class="mc-adv ${kd} ${st}" title="${esc(l.name)}${kd === "challenge" ? " · unreasonable" : kd === "goal" ? " · hard" : kd === "post" ? " · after a boss" : ""}${st === "go" ? " · ready now" : st === "mb" ? " · maybe" : ""}">
+          <span class="mc-frame"><img class="mc-px" src="${icon(sh, palOf(pal))}" alt="" width="32" height="32"></span><b>${esc(l.name)}</b></li>`; }).join("");
+      if(!tiles) return "";
+      const [sh, pal] = REGION_ICON[s.r];
+      return `<section class="mc-tree"><header>${big(sh, PAL[pal], "", 28)}<h3>${esc(s.r)}</h3><span>${s.done}/${s.all.length}${s.ready.length ? ` · <em>${s.ready.length} ready</em>` : ""}${s.maybe.length ? ` · <i>${s.maybe.length} maybe</i>` : ""}</span></header><ul>${tiles}</ul></section>`;
+    }).join("");
+    const chip = (k, label) => `<button type="button" class="${filter === k ? "on" : ""}" data-mcf="${k}">${label}</button>`;
+    return `<div class="mc" style="--now:${NOW()}">${banner(t, m)}
+      <div class="mc-filter">${chip("all", "All")}${chip("ready", m.logic ? "Ready now" : "To do")}${m.logic ? chip("todo", "To do") : ""}
+        <span class="mc-keys"><i class="task"></i>advancement <i class="goal"></i>hard <i class="challenge"></i>unreasonable <i class="post"></i>after a boss</span></div>
+      ${groups || `<p class="mc-quiet">Nothing to show here.</p>`}</div>`;
+  }
+
+  /* ---------- Inventory ---------- */
+  function renderInv(t){
+    const m = model(t), pool = t.itemNames;
     const cell = (inner, { on = true, label = "", count = 0, hint = null, title = "" } = {}) =>
-      `<div class="mc-cell"><div class="mc-slot${on ? "" : " off"}"${hint ? t.hint(hint, label) : ""} title="${e(title || label)}">${inner}${count > 1 ? `<span class="mc-n">${count > 999 ? "999+" : count}</span>` : ""}</div>${label ? `<span class="mc-l">${e(label)}</span>` : ""}</div>`;
-
-    // goal
-    const shards = t.count("Dragon Egg Shard"), need = sd.egg_shards_required, avail = sd.egg_shards_available;
-    const adv = t.checked.length, advGoal = sd.advancement_goal;
-    const bosses = { ender_dragon:["Ender Dragon"], wither:["Wither"], both:["Ender Dragon", "Wither"], none:[] }[sd.required_bosses];
-    const eggN = Math.max(avail || 0, need || 0, shards);
-    const eggs = eggN ? Array.from({ length:eggN }, (_, i) => `<img class="mc-egg${i < shards ? "" : " off"}${need && i === need - 1 ? " goal" : ""}" src="${icon("egg", PAL.egg)}" alt="" width="24" height="24">`).join("") : "";
-    const goal = `<div class="mc-goal">
-      <div class="mc-box"${t.hint("Dragon Egg Shard", "Dragon egg shards")}><span class="mc-k">Dragon egg shards</span><span class="mc-big">${shards}${need ? ` / ${need}` : ""}</span>${eggs ? `<div class="mc-eggs">${eggs}</div>` : '<span class="mc-dim">None needed for this goal</span>'}</div>
-      <div class="mc-box"><span class="mc-k">Advancements</span><span class="mc-big">${adv}${advGoal ? ` / ${advGoal}` : ""}</span><div class="mc-xp"><i style="width:${advGoal ? Math.min(100, adv / advGoal * 100) : 0}%"></i></div>${advGoal ? `<span class="mc-dim">${adv >= advGoal ? "Advancement goal reached" : `${advGoal - adv} more for the goal`}</span>` : ""}</div>
-      <div class="mc-box"><span class="mc-k">Bosses to defeat</span>${bosses ? (bosses.length ? bosses.map(b => `<span class="mc-boss">${b}</span>`).join("") : '<span class="mc-dim">No boss required</span>') : '<span class="mc-dim">Not shared by this slot</span>'}</div>
-    </div>`;
-
+      `<div class="mc-cell"><div class="mc-slot${on ? "" : " off"}"${hint ? t.hint(hint, label) : ""} title="${esc(title || label)}">${inner}${count > 1 ? `<span class="mc-n">${count > 999 ? "999+" : count}</span>` : ""}</div>${label ? `<span class="mc-l">${esc(label)}</span>` : ""}</div>`;
     const ladders = LADDERS.filter(L => pool.includes(L.item)).map(L => { const n = t.count(L.item);
-      return `<div class="mc-ladder"><span class="mc-k">${L.label}</span><div class="mc-row">${L.tiers.map(([tn, sh, pal], i) => cell(img(sh, pal, tn), { on:i < n, label:tn, hint:L.item, title:`${L.label}: ${tn} ${i < n ? "unlocked" : "locked"}` })).join('<span class="mc-arrow" aria-hidden="true">›</span>')}</div></div>`; }).join("");
+      return `<div class="mc-ladder"><span class="mc-k">${L.label}</span><div class="mc-lrow">${L.tiers.map(([tn, sh, pal], i) => cell(img(sh, pal, tn), { on:i < n, label:tn, hint:L.item, title:`${L.label}: ${tn} ${i < n ? "unlocked" : "locked"}` })).join('<span class="mc-arrow" aria-hidden="true">›</span>')}</div></div>`; }).join("");
     const unlocks = UNLOCKS.map(([re, sh, pal, label]) => { const nm = pool.find(n => re.test(n)); if(!nm) return ""; const on = t.has(nm);
       return cell(img(sh, PAL[pal], label), { on, label, hint:nm, title:`${label}: ${on ? "unlocked" : "locked"}` }); }).join("");
-    const comps = pool.filter(n => /compass/i.test(n)).sort().map(n => { const st = (/\(([^)]+)\)/.exec(n) || [])[1] || n.replace(/structure|compass/ig, "").trim() || n; const on = t.has(n);
+    const comps = pool.filter(n => /compass/i.test(n)).sort().map(n => { const st = (/\(([^)]+)\)/.exec(n) || [])[1] || n; const on = t.has(n);
       return cell(img("compass", PAL.compass, st), { on, label:st, hint:n, title:`${n}: ${on ? "received" : "not yet"}` }); }).join("");
     const books = pool.filter(n => /book$/i.test(n)).sort().map(n => { const on = t.has(n), l = n.replace(/ book$/i, "");
       return cell(img("book", PAL.book, l), { on, label:l, hint:n, title:`${n}: ${on ? "received" : "not yet"}` }); }).join("");
     const res = RES.map(([re, sh, pal, label]) => { if(!pool.some(n => re.test(n))) return ""; const total = stackTotal(t, re);
       return cell(img(sh, PAL[pal], label), { on:total > 0, label, count:total, hint:pool.filter(n => re.test(n)), title:`${label}: ${total} received` }); }).join("");
     const traps = t.count(/trap/i);
-    const sec = (title, body, note = "") => body ? `<div class="mc-sec"><div class="mc-h"><h3>${title}</h3>${note ? `<span class="mc-dim">${note}</span>` : ""}</div>${body}</div>` : "";
-    return `<div class="mc">${goal}
+    const sec = (title, body, note = "") => body ? `<div class="mc-inv"><div class="mc-h"><h4>${title}</h4>${note ? `<span class="mc-dim">${note}</span>` : ""}</div>${body}</div>` : "";
+    return `<div class="mc" style="--now:${NOW()}">${banner(t, m)}<div class="mc-gui">
       ${sec("Gear tiers", ladders && `<div class="mc-ladders">${ladders}</div>`, t.isMine ? "Click any slot for a hint" : "")}
       ${sec("Recipes unlocked", unlocks && `<div class="mc-grid">${unlocks}</div>`)}
       ${sec("Structure compasses", comps && `<div class="mc-grid">${comps}</div>`)}
       ${sec("Enchanted books", books && `<div class="mc-grid">${books}</div>`)}
-      ${sec("Resources received", res && `<div class="mc-grid">${res}</div>`, traps ? `<img src="${icon("bee", PAL.bee)}" alt="" width="18" height="18" style="vertical-align:-3px;image-rendering:pixelated"> ${traps} trap${traps > 1 ? "s" : ""} received` : "")}
-    </div>`;
+      ${sec("Resources received", res && `<div class="mc-grid">${res}</div>`, traps ? `<img src="${icon("bee", PAL.bee)}" alt="" width="18" height="18" style="vertical-align:-3px;image-rendering:pixelated"> ${traps} bee trap${traps > 1 ? "s" : ""} received` : "")}
+    </div></div>`;
   }
+  function stackTotal(t, re){ let total = 0; for(const it of t.items) if(re.test(it.name)){ const m = /^(\d+)\s/.exec(it.name); total += m ? +m[1] : 1; } return total; }
 
   APTracker.register({
-    game: "Minecraft",
-    slotData: true,
+    game:"Minecraft",
+    slotData:true,
     async init(api){
-      const regions = await api.json("data/advancements.json");
-      for(const [r, names] of Object.entries(regions)) for(const n of names) REGION[n] = r;
+      DATA = await api.json("data/minecraft.json");
+      for(const [r, names] of Object.entries(DATA.regions)) for(const n of names) REGION[n] = r;
+      for(const k of ["dragon", "wither", "hard", "unreasonable"]) for(const n of DATA.kinds[k] || []) KIND[n] = k;
     },
-    tabs: [{ id:"progress", label:"Progress", render:panel }],
-    checksLabel: "Advancements",
-    locationGroup: n => REGION[n] || "Other advancements",
-    groupOrder: ORDER,
+    tabs:[{ id:"mc-world", label:"World", render:renderWorld }, { id:"mc-adv", label:"Advancements", render:renderAdv }, { id:"mc-inv", label:"Inventory", render:renderInv }],
+    checksLabel:"Advancements by place",
+    locationGroup:n => REGION[n] || "Overworld",
+    groupOrder:ORDER,
     card(t){
-      const sd = t.slotData || {}, parts = [];
-      if(sd.egg_shards_required) parts.push(`Egg shards ${t.count("Dragon Egg Shard")}/${sd.egg_shards_required}`);
-      if(sd.advancement_goal) parts.push(`Advancements ${t.checked.length}/${sd.advancement_goal}`);
-      parts.push(`Tools: ${["none","Stone","Iron","Diamond"][Math.min(3, t.count("Progressive Tools"))]}`);
+      const m = model(t), g = goalOf(t), parts = [];
+      if(m.logic) parts.push(`${m.ready} ready now`);
+      parts.push(`Advancements ${m.done}${g.adv ? `/${g.adv}` : ""}`);
+      if(g.shards) parts.push(`Egg shards ${t.count("Dragon Egg Shard")}/${g.shards}`);
       return parts.join(" · ");
     }
   });

@@ -202,7 +202,7 @@
     }).join("");
     const fires = shown.map(a => {
       const s = m.A.get(a.k), st = stateOf(t, m, s), open = openArea === a.k;
-      const sub = st === "done" ? "kindled" : s.ready.length ? `${s.ready.length} ready` : s.maybe.length ? `${s.maybe.length} maybe` : st === "shut" ? "out of reach" : `${s.done}/${s.total}`;
+      const sub = st === "done" ? "kindled" : s.ready.length ? `${s.ready.length} ready` : s.maybe.length ? `${s.maybe.length} maybe` : st === "shut" ? (s.done ? "nothing ready" : "out of reach") : `${s.done}/${s.total}`;
       return `<div class="${PF}-fire ${st}${a.dlc ? " dlc" : ""}${open ? " open" : ""}" data-k="${a.k}" style="left:${a.x}%;top:${a.y}%" tabindex="0" role="button" aria-expanded="${open}" aria-label="${esc(a.n)}: ${s.done} of ${s.total} done${s.ready.length ? `, ${s.ready.length} ready now` : ""}">
         <span class="${PF}-node">${bonfire(st === "go" ? "lit" : st === "maybe" ? "low" : st === "done" ? "done" : "cold")}${s.ready.length ? `<em class="${PF}-cnt">${s.ready.length}</em>` : ""}</span>
         <strong>${esc(a.n)}</strong><small>${sub}</small>${pop(t, m, s, a.x, a.y)}</div>`;

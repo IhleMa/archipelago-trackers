@@ -1,0 +1,2 @@
+minecraft.json: advancement regions and categories from the Minecraft world of Archipelago
+(https://github.com/ArchipelagoMW/Archipelago, worlds/minecraft/data, MIT licence).

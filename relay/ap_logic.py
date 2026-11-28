@@ -23,7 +23,7 @@ import hashlib, importlib, json, traceback, logging, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AP = os.environ.get("AP_SOURCE") or os.path.join(HERE, "ap")
-GAMES = {"Stardew Valley", "Borderlands 2", "Spyro 2", "Ocarina of Time", "Pokemon Platinum", "Slay the Spire", "Slay the Spire II", "Satisfactory", "PathOfExile2", "Dark Souls III", "Dark Souls Remastered"}
+GAMES = {"Stardew Valley", "Borderlands 2", "Spyro 2", "Ocarina of Time", "Pokemon Platinum", "Slay the Spire", "Slay the Spire II", "Satisfactory", "PathOfExile2", "Dark Souls III", "Dark Souls Remastered", "Minecraft"}
 EXTERNAL = {
     "Borderlands 2": {"repo": "EdricY/Bouncy-Loot-God", "path": "worlds/borderlands2", "folder": "borderlands2",
                       "version": lambda sd: str(sd.get("version") or "")},
@@ -37,6 +37,9 @@ EXTERNAL = {
     # slot data names the world's API version, which is also the release tag
     "Dark Souls Remastered": {"repo": "ArsonAssassin/DSAP", "path": "apworld/dsr", "folder": "dsr",
                               "version": lambda sd: str(sd.get("apworld_api_version") or "")},
+    # left Archipelago after 0.6.1 (its apworld is installed by hand since): take it from that release
+    "Minecraft": {"repo": "ArchipelagoMW/Archipelago", "path": "worlds/minecraft", "folder": "minecraft",
+                  "version": lambda sd: "0.6.1", "refs": ["refs/tags/0.6.1"]},
     "PathOfExile2": {"repo": "IhleMa/poe2-apworld", "path": "worlds/PathOfExile2", "folder": "PathOfExile2", "branch": "main"},
     # slot data has the world version, but the repo tags its releases by the mod's version: find the tag that has it
     "Slay the Spire II": {"repo": "dlueben1/Slay-the-Spire-2-Archipelago", "path": "world/spire2", "folder": "spire2",
@@ -238,6 +241,26 @@ def _dsr_options(sd, locations=()):
     return o
 
 
+def _mc_options(sd):
+    """Minecraft's slot data has its goal settings and where each structure ended up (set back as plando connections)."""
+    o = {k: sd[k] for k in ("advancement_goal", "egg_shards_required", "egg_shards_available", "required_bosses") if k in sd}
+    o["egg_shards_available"] = max(o.get("egg_shards_available", 0), o.get("egg_shards_required", 0))
+    o["death_link"] = bool(sd.get("death_link"))
+    o["send_defeated_mobs"] = bool(sd.get("MC35"))
+    o["shuffle_structures"] = False
+    o["plando_connections"] = [{"entrance": e, "exit": r, "direction": "both"} for e, r in (sd.get("structures") or {}).items()]
+    return o
+
+
+def _mc_variant(w, k, step):
+    """Combat difficulty and Structure Compasses aren't in slot data, and each only adds requirements: rebuild once at
+    the strictest (easy combat, compasses needed) and once at the loosest (hard, no compasses). Checks only the second
+    allows come out as "maybe"."""
+    if step == "generate_early":
+        w.options.combat_difficulty.value = 2 if k else 0
+        w.options.structure_compasses.value = 0 if k else 1
+
+
 # Worlds whose Universal Tracker support doesn't restore everything by itself (or that have none): options to apply
 # from slot data, and a fix-up after generate_early.
 ADAPT = {"Spyro 2": {"options": _spyro_options, "after_early": _spyro_after_early},
@@ -253,7 +276,8 @@ ADAPT = {"Spyro 2": {"options": _spyro_options, "after_early": _spyro_after_earl
          "PathOfExile2": {"fake": True},
          # options from slot data, plus the ones it leaves out read off which locations the slot has
          "Dark Souls III": {"options": _ds3_options, "fix": _ds3_fix, "variant": _ds3_variant, "samples": 2},
-         "Dark Souls Remastered": {"options": _dsr_options}}
+         "Dark Souls Remastered": {"options": _dsr_options},
+         "Minecraft": {"options": _mc_options, "variant": _mc_variant, "samples": 2}}
 
 warnings.filterwarnings("ignore")
 os.environ.setdefault("SKIP_REQUIREMENTS_UPDATE", "1")
