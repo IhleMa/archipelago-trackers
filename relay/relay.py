@@ -14,7 +14,7 @@ Standard library only. Environment:
   TRACKER_DIR    folder with index.html, core/, games/ (default: ./tracker)
   RELAY_STATE    file that remembers a slot name so the relay can start before anyone logs in
   AP_SOURCE      Archipelago's source for exact logic (default: ap/ next to this file; see ap_logic.py)
-  RELAY_HISTORY  file that keeps when each item arrived and when each game was online
+  RELAY_HISTORY  file that keeps when each item arrived, when each game was online and every DeathLink death
                  (default: relay-history.json next to RELAY_STATE)
   TRACKER_CERTS  folder with a TLS certificate and its private key (default: $HOME/certs). When both are there the
                  page is served over HTTPS on TRACKER_PORT; plain http:// requests to that port are redirected to it.
@@ -25,7 +25,7 @@ import asyncio, base64, collections, email.utils, gzip, hashlib, hmac, json, os,
 import socket, ssl, sys, threading, time, urllib.parse, uuid, zlib
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 PORT = int(os.environ.get("TRACKER_PORT") or 0)
 AP_HOST = "127.0.0.1"
 AP_PORT = int(os.environ.get("AP_PORT") or 38281)
@@ -35,6 +35,7 @@ STATE_FILE = os.environ.get("RELAY_STATE") or "tracker-relay.json"
 HISTORY_FILE = os.environ.get("RELAY_HISTORY") or os.path.join(os.path.dirname(STATE_FILE), "relay-history.json")
 CERTS = os.environ.get("TRACKER_CERTS") or os.path.join(os.environ.get("HOME") or ".", "certs")
 NON_GAME_TAGS = ("Tracker", "TextOnly", "HintGame")   # clients that aren't the game itself
+MAX_DEATHS = 3000         # per slot, kept on disk
 SECRET = secrets.token_bytes(32)
 HINT_COMMANDS = ("!hint ", "!hint_location ")
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -154,7 +155,8 @@ class Relay:
                 c["slot_info"] = self.slot_info
                 h = hist(s)
                 out[s] = {"connected": c, "items": st["items"], "status": st["status"], "hints": st["hints"], "conn": st["conn"],
-                          "times": h["times"], "online": h["online"], "sessions": h["sessions"], "progress": h["checks"]}
+                          "times": h["times"], "online": h["online"], "sessions": h["sessions"], "progress": h["checks"],
+                          "deaths": h["deaths"], "deathlink": h["dl"]}
                 if st.get("logic") is not None:
                     out[s]["logic"] = st["logic"]
             return {"seed": self.seed, "team": self.team, "hint_cost": self.hint_cost, "slots": out, "version": VERSION}
@@ -193,7 +195,7 @@ def load_state():
 def hist(slot):
     h = R.hist.get(slot)
     if h is None:
-        h = R.hist[slot] = {"times": [], "sessions": [], "games": 0, "online": None, "checks": []}
+        h = R.hist[slot] = {"times": [], "sessions": [], "games": 0, "online": None, "checks": [], "deaths": [], "dl": None}
     return h
 
 
@@ -216,7 +218,8 @@ def load_history(seed):
             sessions[-1][1] = saved_at
         # the relay restarts together with the Archipelago server, which drops every game, so they start offline
         R.hist[int(k)] = {"times": list(v.get("times") or []), "sessions": sessions, "games": 0, "online": False if sessions else None,
-                          "checks": [list(x) for x in v.get("checks") or [] if isinstance(x, list) and len(x) == 2]}
+                          "checks": [list(x) for x in v.get("checks") or [] if isinstance(x, list) and len(x) == 2],
+                          "deaths": [list(x) for x in v.get("deaths") or [] if isinstance(x, list) and len(x) == 2], "dl": v.get("dl")}
 
 
 def save_history_soon():
@@ -232,7 +235,8 @@ def save_history():
         if not R.hist_seed:
             return
         d = {"seed": R.hist_seed, "saved": time.time(),
-             "slots": {str(k): {"times": v["times"], "sessions": v["sessions"][-100:], "checks": v["checks"]} for k, v in R.hist.items()}}
+             "slots": {str(k): {"times": v["times"], "sessions": v["sessions"][-100:], "checks": v["checks"],
+                                   "deaths": v["deaths"][-MAX_DEATHS:], "dl": v["dl"]} for k, v in R.hist.items()}}
     try:
         tmp = HISTORY_FILE + ".tmp"
         with open(tmp, "w") as f:
@@ -265,6 +269,7 @@ def presence(m):
         if any(t in NON_GAME_TAGS for t in m.get("tags") or []):
             return
         joined = True
+        deathlink_tag(slot, m.get("tags"))
     else:   # Part has no tags; its text says "has left the game" only for a game client
         text = "".join(p.get("text", "") for p in m.get("data") or [])
         if " has left the game" not in text:
@@ -288,6 +293,61 @@ def presence(m):
         del h["sessions"][:-100]
         out = {"slot": slot, "online": h["online"], "sessions": h["sessions"]}
     broadcast("presence", out)
+    save_history_soon()
+
+
+# ============================== DeathLink ==============================
+# One of the relay's tracker logins also carries the DeathLink tag, so the server sends it every death
+# (a "Bounced" packet). It only listens: it never sends a death, so nobody dies because of the tracker.
+recent_deaths = collections.deque(maxlen=200)
+
+
+def deathlink_tag(slot, tags):
+    """A game client joined or changed its tags: does it play with DeathLink now?"""
+    tags = tags or []
+    if any(t in NON_GAME_TAGS for t in tags):
+        return
+    on = "DeathLink" in tags
+    with lock:
+        h = hist(slot)
+        if h["dl"] == on:
+            return
+        h["dl"] = on
+    broadcast("deathlink", {"slot": slot, "on": on})
+    save_history_soon()
+
+
+def on_death(data):
+    """A DeathLink death: data has time, source (the player's name) and maybe a cause."""
+    if not isinstance(data, dict):
+        return
+    source = str(data.get("source") or "")
+    try:
+        t = float(data.get("time") or time.time())
+    except (TypeError, ValueError):
+        t = time.time()
+    cause = str(data.get("cause") or "").strip()[:240]
+    key = (source, round(t, 3))
+    with lock:
+        if key in recent_deaths:      # the same death heard twice (a reconnect): count it once
+            return
+        recent_deaths.append(key)
+        slot = next((int(k) for k, v in R.players.items() if v["name"] == source), None)
+        if slot is None:
+            slot = next((int(k) for k, v in R.players.items() if v["alias"] == source), None)
+        if slot is None:
+            low = source.lower()
+            slot = next((int(k) for k, v in R.players.items() if v["name"].lower() == low or v["alias"].lower() == low), None)
+        if slot is None:
+            log(f"a DeathLink death from {source!r}, who isn't a player in this room")
+            return
+        h = hist(slot)
+        now = round(time.time(), 1)    # the relay's clock, not the game's: a game's clock can be off
+        h["deaths"].append([now, cause])
+        del h["deaths"][:-MAX_DEATHS]
+        h["dl"] = True
+        out = {"slot": slot, "time": now, "cause": cause, "count": len(h["deaths"])}
+    broadcast("death", out)
     save_history_soon()
 
 
@@ -507,11 +567,14 @@ class SlotConn:
                         broadcast("pkt", {"slot": self.slot, "m": m})
                 elif cmd == "PrintJSON":
                     self.on_print(m)
+                elif cmd == "Bounced":
+                    if "DeathLink" in (m.get("tags") or []):
+                        on_death(m.get("data"))
 
     async def connect(self, version):
         await self.ws.send([{"cmd": "Connect", "password": AP_PASSWORD, "game": "", "name": self.name, "uuid": str(uuid.uuid4()),
                              "version": {**{k: version.get(k, 0) for k in ("major", "minor", "build")}, "class": "Version"},
-                             "items_handling": 7, "tags": ["Tracker"], "slot_data": True}])
+                             "items_handling": 7, "tags": ["Tracker", "DeathLink"] if self.discover else ["Tracker"], "slot_data": True}])
 
     async def on_connected(self, m):
         self.slot = m["slot"]
@@ -582,6 +645,10 @@ class SlotConn:
         if t in ("Join", "Part"):
             if self.name == R.bootstrap:     # every connection hears it; count it once
                 presence(m)
+            return
+        if t == "TagsChanged":      # a game turned DeathLink on or off after connecting
+            if self.name == R.bootstrap and m.get("team", R.team) == R.team and m.get("slot") is not None:
+                deathlink_tag(m["slot"], m.get("tags"))
             return
         if t in ("CommandResult", "Hint"):     # answers to a hint request go to that slot's viewers
             broadcast("pkt", {"slot": self.slot, "m": m})

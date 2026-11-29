@@ -216,5 +216,77 @@ dialog::backdrop{background:rgba(5,12,16,.55)}
 .card .ctop>.min0{flex:1}
 .card .name,.card .game{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
 .card .cline{line-height:1.4;min-height:2.8em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
-.card .away-note{margin-top:auto}
+.card .cfoot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:22px}
 .card .away-note.none{visibility:hidden}
+
+/* DeathLink death tracker */
+.skull{width:1em;height:1em;flex:none;fill:currentColor;vertical-align:-.12em}
+.dl-box{--blood:#b4433a;--blood-soft:color-mix(in srgb,var(--blood) 14%,var(--surface));gap:16px;border-color:color-mix(in srgb,var(--blood) 35%,var(--line));
+  background:radial-gradient(120% 90% at 0% 0%,var(--blood-soft),var(--surface) 60%)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dl-box{--blood:#ec7d72}}
+:root[data-theme="dark"] .dl-box{--blood:#ec7d72}
+.dl-hero{display:flex;flex-wrap:wrap;gap:14px 32px;align-items:center}
+.dl-total{display:flex;align-items:center;gap:12px;color:var(--blood)}
+.dl-total>.skull{width:52px;height:52px;filter:drop-shadow(0 3px 0 color-mix(in srgb,var(--blood) 30%,transparent));animation:dl-float 4s ease-in-out var(--fd,0s) infinite}
+.dl-total b{display:block;font-family:var(--display);font-weight:800;font-size:40px;line-height:1;color:var(--fg);font-variant-numeric:tabular-nums}
+.dl-total span{font-size:12px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.dl-total.hit>.skull{animation:dl-shake .9s ease var(--hd,0s) both}
+.dl-facts{display:flex;flex-wrap:wrap;gap:10px 28px;font-size:14px;min-width:0;flex:1}
+.dl-facts>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dl-facts .k{font-size:11px;font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.dl-facts q{font-style:italic;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.dl-cols{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+@media (max-width:900px){.dl-cols{grid-template-columns:1fr}}
+.dl-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.dl-row,.dl-axis{display:grid;grid-template-columns:30px minmax(120px,230px) minmax(0,1fr) 44px;gap:12px;align-items:center}
+.dl-row{padding:6px 8px;border-radius:10px;--pc:var(--s0)}
+.dl-row.hit{animation:dl-flash 1.6s ease-out var(--hd,0s) both}
+.dl-row.s1{--pc:var(--s1)}.dl-row.s2{--pc:var(--s2)}.dl-row.s3{--pc:var(--s3)}.dl-row.s4{--pc:var(--s4)}.dl-row.s5{--pc:var(--s5)}.dl-row.s6{--pc:var(--s6)}.dl-row.s7{--pc:var(--s7)}.dl-row.s8{--pc:var(--s8)}
+.dl-icon{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:color-mix(in srgb,var(--pc) 16%,transparent);color:var(--pc)}
+.dl-icon .skull{width:18px;height:18px}
+.dl-row.hit .dl-icon .skull{animation:dl-shake .9s ease var(--hd,0s) both}
+.dl-who{display:flex;flex-direction:column;line-height:1.25}
+.dl-who .name{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dl-who .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dl-off{color:var(--muted);font-style:italic}
+.dl-strip{position:relative;height:22px;border-radius:6px;background:var(--bg);overflow:hidden}
+.dl-strip::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px dashed var(--line)}
+.dl-strip i{position:absolute;top:4px;width:4px;height:14px;margin-left:-2px;border-radius:2px;background:var(--pc);box-shadow:0 0 0 1px var(--bg)}
+.dl-row.hit .dl-strip i:last-child{animation:dl-drop .5s ease-out var(--hd,0s) both}
+.dl-n{font-family:var(--display);font-weight:800;font-size:24px;text-align:right;font-variant-numeric:tabular-nums}
+.dl-axis{padding:0 8px}
+.dl-ticks{position:relative;height:16px}
+.dl-ticks i{position:absolute;transform:translateX(-50%);font-style:normal;font-family:var(--mono);font-size:10.5px;color:var(--muted);white-space:nowrap}
+.dl-ticks i:first-child{transform:none}
+.dl-recent{display:flex;flex-direction:column;gap:8px;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.dl-recent h3{font-size:14px}
+.dl-recent ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px;font-size:13px}
+.dl-recent li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:baseline}
+.dl-recent time{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap}
+.dl-recent li>span{overflow-wrap:anywhere}
+.cause{display:block;color:var(--muted);font-size:12.5px;font-style:italic;font-weight:400}
+@media (max-width:640px){
+  .dl-row,.dl-axis{grid-template-columns:30px minmax(0,1fr) 40px;row-gap:6px}
+  .dl-row .dl-strip,.dl-axis .dl-ticks{grid-column:1/-1;grid-row:2}
+  .dl-axis>span:not(.dl-ticks){display:none}
+  .dl-ticks i:nth-child(even){display:none}
+  .dl-total b{font-size:32px}.dl-total>.skull{width:42px;height:42px}
+}
+/* on slot cards, in the feed and in toasts */
+.dl-badge{flex:none;margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:12px;font-weight:500;padding:2px 8px 2px 6px;border-radius:99px;background:var(--bad-soft);color:var(--bad)}
+.dl-badge.off{background:var(--bg);color:var(--muted)}
+.dl-badge.hit{animation:dl-pop .8s ease-out var(--hd,0s) both}
+.feed li.death{display:block}
+.feed li.death>.skull{color:var(--bad);margin-right:5px}
+.feed li.death>span{display:inline}
+.toast .tdeath{display:flex;gap:8px;align-items:flex-start}
+.toast .tdeath .skull{width:18px;height:18px;margin-top:1px}
+.toast .cause{color:inherit;opacity:.75}
+.dl-hist h3{display:flex;align-items:center;gap:7px}
+.dl-hist h3 .skull{color:var(--bad)}
+@keyframes dl-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes dl-shake{0%{transform:scale(1)}15%{transform:scale(1.35) rotate(-12deg)}30%{transform:scale(1.25) rotate(10deg)}45%{transform:scale(1.15) rotate(-6deg)}60%{transform:scale(1.05) rotate(3deg)}100%{transform:none}}
+@keyframes dl-flash{0%{background:color-mix(in srgb,var(--bad) 30%,transparent)}100%{background:transparent}}
+@keyframes dl-pop{0%{transform:scale(1)}30%{transform:scale(1.3)}100%{transform:none}}
+@keyframes dl-drop{0%{transform:translateY(-10px);opacity:0}100%{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.dl-total>.skull,.dl-total.hit>.skull,.dl-row.hit,.dl-row.hit .dl-icon .skull,.dl-row.hit .dl-strip i:last-child,.dl-badge.hit{animation:none}}

@@ -153,6 +153,24 @@ for(const s of slots){
   else { W[s].online = true; W[s].sessions = [[NOW - WINDOW, NOW - 2.5 * H], [NOW - 0.6 * H, null]]; }
 }
 
+/* ---------- DeathLink: some players play with it and have died a few times ---------- */
+const CAUSES = {
+  "Dark Souls III":["{n} died to the Dancer of the Boreal Valley","{n} fell off the Grand Archives roof","{n} was crushed by the Old Demon King","{n} died to a Lothric Knight"],
+  "Dark Souls Remastered":["{n} fell in Blighttown","{n} died to Ornstein and Smough","{n} was cursed by a basilisk","{n} died to the Capra Demon's dogs"],
+  "EldenRing":["{n} was slain by Margit, the Fell Omen","{n} fell from Liurnia's cliffs","{n} was flattened by a Tree Sentinel","{n} died to Malenia's Waterfowl Dance"],
+  "Minecraft":["{n} was slain by Zombie","{n} tried to swim in lava","{n} fell from a high place","{n} was blown up by Creeper","{n} was shot by Skeleton"],
+  "Borderlands 2":["{n} was killed by a Bullymong","{n} fell off Sanctuary","{n} was blown up by a Badass Psycho"],
+  "Slay the Spire":["{n} was defeated by the Time Eater","{n} was defeated by Gremlin Nob","{n} ran out of HP on floor 33"],
+  "Ocarina of Time":["{n} was burned by Volvagia","{n} fell into the abyss","{n} was hit by a Like Like"],
+  "Resident Evil 4 Remake":["{n} was caught by the chainsaw Ganado","{n} was crushed by El Gigante","{n} was killed by a Regenerador"],
+};
+const DL = slots.filter(s => CAUSES[D.slots[s].game]);
+for(const s of DL){
+  const list = CAUSES[D.slots[s].game], n = Math.floor(rnd() * 9);
+  W[s].deaths = Array.from({ length:n }, () => Math.round(NOW - WINDOW + 600 + rnd() * (WINDOW - 900))).sort((a, b) => a - b)
+    .map(t => [t, rnd() < 0.15 ? "" : list[Math.floor(rnd() * list.length)].replace("{n}", D.slots[s].name)]);
+}
+
 /* ---------- hand the start to the tracker ---------- */
 S.hintCost = D.hint_cost;
 const players = slots.map(s => ({ team:0, slot:s, name:D.slots[s].name, alias:D.slots[s].name }));
@@ -163,7 +181,8 @@ for(const s of slots){
   const w = W[s];
   snap.slots[s] = { connected:{ slot:s, team:0, players, slot_info:slotInfo, slot_data:D.slots[s].slot_data,
       checked_locations:[...w.checked], missing_locations:[...w.info.keys()].filter(l => !w.checked.has(l)), hint_points:points(s) },
-    items:w.items, times:w.times, status:w.status, hints:w.hints, conn:"connected", online:w.online, sessions:w.sessions, progress:w.prog, logic:demoLogic(s) };
+    items:w.items, times:w.times, status:w.status, hints:w.hints, conn:"connected", online:w.online, sessions:w.sessions, progress:w.prog, logic:demoLogic(s),
+    deaths:w.deaths || [], deathlink:DL.includes(s) ? true : null };
 }
 T.applySnap(snap);
 for(const line of prelude.filter(() => rnd() < 0.06)) T.onPrint(line);   // a recent-looking feed from across the multiworld
@@ -179,6 +198,16 @@ function tick(){
   timer = setTimeout(tick, 1800 + rnd() * 2200);
 }
 timer = setTimeout(tick, 2500);
+
+// now and then a DeathLink player dies (and in a real run takes everyone else with DeathLink with them)
+function die(){
+  if(!paused && DL.length){
+    const s = DL[Math.floor(rnd() * DL.length)], list = CAUSES[D.slots[s].game];
+    T.addDeath(s, Date.now() / 1000, rnd() < 0.15 ? "" : list[Math.floor(rnd() * list.length)].replace("{n}", D.slots[s].name), true);
+  }
+  setTimeout(die, 25000 + rnd() * 35000);
+}
+setTimeout(die, 9000);
 
 // a minute in, one of the players who were away comes back
 const returning = [...away].find(s => s !== smallest);
@@ -244,7 +273,7 @@ function answer(s, text){
 /* ---------- the demo bar ---------- */
 const bar = document.createElement("div");
 bar.className = "demo-bar"; bar.setAttribute("role", "status");
-bar.innerHTML = `<span class="demo-tag">Demo</span><span class="demo-txt">Made-up players, one for each game tracker. No Archipelago server is involved. New checks come in every few seconds, hints are answered as the server would, and some players are away so their History tab shows what they missed.${without ? ` ${without} installed game tracker${without === 1 ? " has" : "s have"} no demo data yet, so ${without === 1 ? "it isn't" : "they aren't"} in the demo.` : ""}</span>
+bar.innerHTML = `<span class="demo-tag">Demo</span><span class="demo-txt">Made-up players, one for each game tracker. No Archipelago server is involved. New checks come in every few seconds, hints are answered as the server would, players with DeathLink die now and then, and some players are away so their History tab shows what they missed.${without ? ` ${without} installed game tracker${without === 1 ? " has" : "s have"} no demo data yet, so ${without === 1 ? "it isn't" : "they aren't"} in the demo.` : ""}</span>
   <span class="demo-btns"><button type="button" class="ghost" id="demoPause">Pause</button><button type="button" class="ghost" id="demoReset">Start over</button></span>`;
 const board = document.getElementById("boardView"); board.insertBefore(bar, board.firstChild);
 const leave = document.getElementById("leaveBtn"); if(leave) leave.hidden = true;

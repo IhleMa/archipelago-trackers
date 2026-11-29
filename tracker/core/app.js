@@ -5,7 +5,7 @@
    games/<folder>/ (see games/README.md). */
 "use strict";
 (() => {
-const VERSION = "1.6.0";
+const VERSION = "1.7.0";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = {
@@ -94,7 +94,7 @@ const itemName  = (game, id) => S.dp[game]?.items[id] ?? `Item ${id}`;
 const locName   = (game, id) => S.dp[game]?.locs[id] ?? `Location ${id}`;
 const itemId    = (game, name) => S.dp[game]?.itemIds?.[name];
 const itemClass = f => f & 4 ? "it-trap" : f & 1 ? "it-prog" : f & 2 ? "it-useful" : "";
-const ensureSlot = s => S.slots[s] || (S.slots[s] = { checked:new Set(), missing:new Set(), items:[], times:[], status:0, conn:"connecting", hints:[], points:null, slotData:null, online:null, sessions:[], games:0, prog:[], logic:null, logicGoal:null });
+const ensureSlot = s => S.slots[s] || (S.slots[s] = { checked:new Set(), missing:new Set(), items:[], times:[], status:0, conn:"connecting", hints:[], points:null, slotData:null, online:null, sessions:[], games:0, prog:[], logic:null, logicGoal:null, deaths:[], dl:null });
 /** Progress over time: [unix seconds, checks done], one point per change (checks within a minute share one). */
 function noteChecks(sl){
   const c = sl.prog, now = Math.round(Date.now() / 1000), n = sl.checked.size;
@@ -150,7 +150,7 @@ class Conn {
     const v = this.version || { major:0, minor:6, build:0 };
     this.send([{ cmd:"Connect", password:S.password, game:"", name:this.name, uuid:uuid(),
       version:{ major:v.major, minor:v.minor, build:v.build, class:"Version" },
-      items_handling:7, tags:["Tracker"], slot_data:this.wantSlotData }]);
+      items_handling:7, tags:this.primary ? ["Tracker", "DeathLink"] : ["Tracker"], slot_data:this.wantSlotData }]);   // DeathLink: only to hear deaths, it never sends one
   }
   handle(m){
     switch(m.cmd){
@@ -186,6 +186,9 @@ class Conn {
         if(this.primary) onPrimaryConnected();
         break;
       }
+      case "Bounced":
+        if(this.primary && (m.tags || []).includes("DeathLink")) directDeath(m.data);
+        break;
       case "ConnectionRefused": this.refuse((m.errors || [])[0] || "refused"); break;
       case "ReceivedItems": {
         const sl = ensureSlot(this.slot);
@@ -212,6 +215,7 @@ class Conn {
       case "SetReply": storeKey(m.key, m.value); render(); break;
       case "PrintJSON":
         if(this.primary && (m.type === "Join" || m.type === "Part")) presence(m);
+        if(this.primary && (m.type === "Join" || m.type === "TagsChanged") && m.slot != null && (m.team ?? S.team) === S.team) deathlinkTag(m.slot, m.tags);
         if(this.primary) onPrint(m);
         if(this.slot != null && this.slot === S.me && (m.type === "CommandResult" || (m.type === "Hint" && !m.found))) onHintReply(m);
         break;
@@ -325,6 +329,8 @@ function openStream(){
   on("logic", x => { const sl = ensureSlot(x.slot); sl.logic = x.note ? null : new Set(x.logic); sl.logicGoal = x.note ? null : x.goal; sl.logicNote = x.note || null;
     sl.logicMaybe = x.maybe ? new Set(x.maybe) : null; sl.logicGoalMaybe = !!x.goal_maybe; render(); });
   on("presence", p => { const sl = ensureSlot(p.slot); sl.online = p.online; sl.sessions = p.sessions || []; render(); });
+  on("death", d => addDeath(d.slot, d.time, d.cause, true));
+  on("deathlink", d => { ensureSlot(d.slot).dl = d.on; render(); });
   on("reset", () => { toast("The server started a new seed. Reloading the tracker…"); setTimeout(() => relayStart(), 1500); });
   es.onerror = () => {
     if(es.readyState === 2 && relayES === es){   // the relay turned the stream down (password changed?)
@@ -349,6 +355,8 @@ function applySnap(sn){
     c.handle({ cmd:"ReceivedItems", index:0, items:x.items || [], times:x.times });
     const sl = ensureSlot(slot); if(x.online !== undefined) sl.online = x.online; if(x.sessions) sl.sessions = x.sessions;
     if(x.progress) sl.prog = x.progress.map(p => p.slice());
+    if(x.deaths) sl.deaths = x.deaths.map(d => d.slice());
+    if(x.deathlink !== undefined) sl.dl = x.deathlink;
     if(x.logic){ sl.logic = x.logic.note ? null : new Set(x.logic.logic); sl.logicGoal = x.logic.note ? null : x.logic.goal; sl.logicNote = x.logic.note || null; sl.logicMaybe = x.logic.maybe ? new Set(x.logic.maybe) : null; sl.logicGoalMaybe = !!x.logic.goal_maybe; }
     storeKey(`_read_client_status_${S.team}_${slot}`, x.status);
     storeKey(`_read_hints_${S.team}_${slot}`, x.hints);
@@ -391,6 +399,110 @@ function toast(html, ms = 8000){
   setTimeout(() => t.remove(), ms);
 }
 function flash(slot){ const el = document.querySelector(`.card[data-slot="${slot}"]`); if(el){ el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1400); } }
+
+/* ================= DeathLink ================= */
+// The relay (or, without it, this page) listens for DeathLink deaths. A player shows up in the death tracker when their
+// game plays with DeathLink: its client carries the DeathLink tag, its slot data says so, or a death of theirs came in.
+const SKULL = `<svg class="skull" viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M8 1C4.1 1 1.5 3.7 1.5 7.2c0 2 .9 3.6 2.4 4.5v1.8c0 .8.7 1.5 1.5 1.5h5.2c.8 0 1.5-.7 1.5-1.5v-1.8c1.5-.9 2.4-2.5 2.4-4.5C14.5 3.7 11.9 1 8 1zM3.9 7.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0zM8.7 7.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0zM8 9.3l-1 1.8h2zM6.5 12.7h.6V15h-.6zM8.9 12.7h.6V15h-.6z"/></svg>`;
+const DL_KEY = /^death_?link(_?(enabled|on|mode|option))?$/i;
+const truthy = v => v === true || (typeof v === "number" && v > 0) || (typeof v === "string" && !/^(|0|false|off|no|none|disabled)$/i.test(v.trim()));
+function slotDataDL(sd){
+  if(!sd || typeof sd !== "object") return false;
+  for(const o of [sd, sd.options, sd.settings, sd.slot_options]){
+    if(!o || typeof o !== "object") continue;
+    for(const [k, v] of Object.entries(o)) if(DL_KEY.test(k) && truthy(v)) return true;
+  }
+  return false;
+}
+/** Plays with DeathLink now. */
+const dlOn = s => { const sl = S.slots[s]; return !!sl && (sl.dl === true || (sl.dl == null && (slotDataDL(sl.slotData) || sl.deaths.length > 0))); };
+/** Belongs in the death tracker: plays with DeathLink, or did and has deaths. */
+const dlShown = s => dlOn(s) || (S.slots[s]?.deaths.length || 0) > 0;
+function deathlinkTag(s, tags){
+  tags = tags || [];
+  if(tags.some(t => ["Tracker","TextOnly","HintGame"].includes(t))) return;
+  ensureSlot(s).dl = tags.includes("DeathLink"); render();
+}
+const seenDeaths = [];
+function directDeath(d){   // without the relay: the page heard a death itself
+  if(!d || typeof d !== "object") return;
+  const src = String(d.source || ""), key = src + "@" + d.time;
+  if(seenDeaths.includes(key)) return;
+  seenDeaths.push(key); if(seenDeaths.length > 200) seenDeaths.shift();
+  const low = src.toLowerCase();
+  const k = Object.keys(S.players).find(x => S.players[x].name === src) ?? Object.keys(S.players).find(x => S.players[x].alias === src)
+    ?? Object.keys(S.players).find(x => (S.players[x].name || "").toLowerCase() === low || (S.players[x].alias || "").toLowerCase() === low);
+  if(k == null) return;
+  addDeath(+k, Date.now() / 1000, String(d.cause || "").trim().slice(0, 240), true);
+}
+function deathLine(s, cause){ return `${SKULL}<span>${pname(s)} died${cause ? `<span class="cause">${esc(cause)}</span>` : ""}</span>`; }
+function addDeath(s, t, cause, live){
+  const sl = ensureSlot(s);
+  sl.deaths.push([t, cause || ""]); sl.dl = true;
+  if(live){
+    S.lastDeath = { s, at:Date.now() };
+    S.feed.unshift({ html:deathLine(s, cause), t:t * 1000, death:true });
+    if(S.feed.length > 150) S.feed.length = 150;
+    renderFeed();
+    toast(`<span class="tdeath">${deathLine(s, cause)}</span>`, 6000);
+  }
+  render();
+}
+/** Inline style that keeps a "just died" animation running smoothly through redraws (the page redraws often). */
+function hitStyle(s){
+  const d = S.lastDeath; if(!d || d.s !== s) return null;
+  const ms = Date.now() - d.at; return ms < 1600 ? ` style="--hd:-${ms}ms"` : null;
+}
+function deathView(){
+  const box = $("deathView"); if(!box) return;
+  const list = slotList().filter(dlShown);
+  if(!list.length){ box.hidden = true; return; }
+  box.hidden = false;
+  const now = Date.now() / 1000, all = [];
+  for(const s of list) for(const [t, c] of S.slots[s].deaths) all.push({ s, t, c });
+  all.sort((a, b) => b.t - a.t);
+  const total = all.length, top = Math.max(1, ...list.map(s => S.slots[s].deaths.length));
+  list.sort((a, b) => S.slots[b].deaths.length - S.slots[a].deaths.length || slotAlias(a).localeCompare(slotAlias(b)));
+  const first = all.length ? all[all.length - 1].t : now, t0 = Math.min(first, now - 3600) - 60, span = now - t0;
+  const pos = t => Math.max(0, Math.min(100, (t - t0) / span * 100)).toFixed(2);
+  const last = all[0], hit = last ? hitStyle(last.s) : null;
+  const leader = total ? list[0] : null, sameTop = leader != null && list.filter(s => S.slots[s].deaths.length === top).length > 1;
+  const ticks = [];   // a few time marks under the strips
+  const step = niceStep(span); const off = new Date().getTimezoneOffset() * 60;
+  for(let t = Math.ceil((t0 - off) / step) * step + off; t <= now; t += step) ticks.push(t);
+  $("deathSub").textContent = `${list.length} player${list.length === 1 ? "" : "s"} with DeathLink`;
+  const hero = `<div class="dl-hero">
+      <div class="dl-total${hit ? " hit" : ""}"${hit || ` style="--fd:-${Date.now() % 4000}ms"`}>${SKULL}<div><b>${total}</b><span>${total === 1 ? "death" : "deaths"} so far</span></div></div>
+      <div class="dl-facts">
+        ${last ? `<div><span class="k">Latest</span>${pname(last.s)} <span class="sub">${esc(ago(last.t))}</span>${last.c ? `<q>${esc(last.c)}</q>` : ""}</div>` : `<div><span class="k">Latest</span><span class="sub">Nobody has died yet. Deaths show up here the moment they happen.</span></div>`}
+        ${leader != null && total ? `<div><span class="k">${sameTop ? "Most deaths (shared)" : "Most deaths"}</span>${pname(leader)} <span class="sub">${top}</span></div>` : ""}
+      </div></div>`;
+  const rows = list.map(s => {
+    const sl = S.slots[s], n = sl.deaths.length, lastT = n ? sl.deaths[n - 1][0] : null, h = hitStyle(s), k = seriesOf(s);
+    const marks = sl.deaths.filter(d => d[0] >= t0).map(d => `<i style="left:${pos(d[0])}%" title="${esc(when(d[0]) + (d[1] ? " · " + d[1] : ""))}"></i>`).join("");
+    const state = !dlOn(s) ? '<span class="dl-off">DeathLink off</span>' : n ? `last died ${esc(ago(lastT))}` : "no deaths yet";
+    return `<li class="dl-row s${k}${h ? " hit" : ""}"${h || ""}>
+      <span class="dl-icon">${SKULL}</span>
+      <span class="dl-who min0"><span class="name c${k}">${esc(slotAlias(s))}</span><span class="sub">${esc(slotGame(s))} · ${state}</span></span>
+      <span class="dl-strip" role="img" aria-label="${n} death${n === 1 ? "" : "s"}, each marked at the time it happened">${marks}</span>
+      <b class="dl-n">${n}</b></li>`;
+  }).join("");
+  const axis = `<li class="dl-axis" aria-hidden="true"><span></span><span></span><span class="dl-ticks">${ticks.map(t => `<i style="left:${pos(t)}%">${esc(step >= 86400 ? new Date(t * 1000).toLocaleDateString([], { weekday:"short" }) : clock(t))}</i>`).join("")}</span><span></span></li>`;
+  const recent = all.slice(0, 8);
+  $("deathBody").innerHTML = `${hero}
+    <div class="dl-cols">
+      <ol class="dl-rows">${rows}${axis}</ol>
+      <div class="dl-recent"><h3>Recent deaths</h3>${recent.length ? `<ul>${recent.map(d => `<li><time>${esc(clock(d.t))}</time><span>${pname(d.s)}${d.c ? `<span class="cause">${esc(d.c)}</span>` : ' <span class="sub">died</span>'}</span></li>`).join("")}</ul>` : '<p class="empty">None yet.</p>'}</div>
+    </div>
+    <p class="sub" style="margin:0">When one of these players dies, everyone else here with DeathLink on dies too. The strips show when each death happened${S.cfg.relay ? "" : " while this page was open"}.</p>`;
+}
+function deathsGroup(s){
+  if(!dlShown(s)) return "";
+  const sl = S.slots[s], n = sl.deaths.length, who = esc(slotAlias(s));
+  const rows = sl.deaths.slice(-100).reverse().map(([t, c]) => `<li><time>${esc(when(t))}</time><span>${c ? esc(c) : `${who} died`}</span></li>`).join("");
+  return `<div class="group dl-hist"><div class="ghead"><h3>${SKULL}Deaths</h3><span class="sub">${n} · DeathLink ${dlOn(s) ? "on" : "off"}</span></div>
+    ${n ? `<ul class="hlist hist">${rows}</ul>${n > 100 ? `<span class="sub">${n - 100} earlier deaths not shown</span>` : ""}` : `<p class="empty">${who} hasn't died yet.</p>`}</div>`;
+}
 
 /* ================= hints ================= */
 const hintCost = s => { const { t } = counts(s); return S.hintCost ? Math.max(1, Math.floor(S.hintCost * 0.01 * t)) : 0; };
@@ -477,6 +589,8 @@ function context(s){
     logicNote:sl.logicNote || null,
     /** For worlds the server rebuilds several times (rolls the seed doesn't record): location ids in logic under only some rolls. */
     inLogicMaybe:sl.logicMaybe || null, logicGoalMaybe:!!sl.logicGoalMaybe,
+    /** DeathLink: whether this slot plays with it, and its deaths as [unix seconds, cause]. */
+    deathLink:dlOn(s), deaths:sl.deaths.map(d => d.slice()),
     esc
   };
 }
@@ -503,7 +617,7 @@ function draw(){
   $("sChecks").textContent = `${c} / ${t}`; $("sBar").style.width = p + "%"; $("sPct").textContent = p + "%";
   $("sGoals").textContent = `${g} / ${list.length}`; $("sItems").textContent = n;
   $("grid").innerHTML = list.map(cardHtml).join("") || '<p class="empty">Waiting for slot data from the server…</p>';
-  if(S.view == null) drawProgress();
+  if(S.view == null){ drawProgress(); deathView(); }
   if(S.view != null) drawDetail();
 }
 function cardHtml(s){
@@ -513,21 +627,23 @@ function cardHtml(s){
     : sl.online === true ? '<span class="pill playing">In game</span>'
     : sl.online === false ? `<span class="pill" title="Last in game ${esc(ago(sl.sessions[sl.sessions.length - 1]?.[1]))}">Offline</span>`
     : sl.status >= STATUS.PLAYING ? '<span class="pill playing">Playing</span>' : sl.status >= STATUS.CONNECTED ? '<span class="pill playing">Connected</span>' : '<span class="pill" title="No game client is connected for this slot right now">Offline</span>';
+  const dlh = hitStyle(s);
+  const dl = dlShown(s) ? `<span class="dl-badge${dlOn(s) ? "" : " off"}${dlh ? " hit" : ""}"${dlh || ""} title="${sl.deaths.length} DeathLink death${sl.deaths.length === 1 ? "" : "s"}${dlOn(s) ? "" : " (DeathLink is off now)"}">${SKULL}${sl.deaths.length}</span>` : "";
   const P = pluginFor(s); let extra = "";
   if(P && P.card){ try { extra = P.card(context(s)) || ""; } catch(e){ console.error("[tracker] card", e); } }
   return `<button class="card${goal ? " goal" : ""}${s === S.me ? " mine" : ""}" type="button" data-slot="${s}">
     <div class="ctop"><div class="min0"><div class="name c${seriesOf(s)}" title="${esc(slotAlias(s))}">${esc(slotAlias(s))}${s === S.me ? ' <span class="sub">(you)</span>' : ""}</div><div class="game" title="${esc(slotGame(s))}">${esc(slotGame(s))}</div></div>${pill}</div>
     <div><div class="checks"><b>${c}<span> / ${t}</span></b><span>${p}%</span></div><div class="bar"><i style="width:${p}%"></i></div></div>
     <div class="cline"${extra ? ` title="${esc(extra.replace(/<[^>]*>/g, ""))}"` : ""}>${extra || `<span class="sub">${sl.items.length} items received</span>`}</div>
-    <div class="away-note${waiting ? "" : " none"}"${waiting ? "" : ' aria-hidden="true"'}>${waiting ? `${waiting} new item${waiting === 1 ? "" : "s"} while away` : "&nbsp;"}</div>
+    <div class="cfoot"><div class="away-note${waiting ? "" : " none"}"${waiting ? "" : ' aria-hidden="true"'}>${waiting ? `${waiting} new item${waiting === 1 ? "" : "s"} while away` : "&nbsp;"}</div>${dl}</div>
   </button>`;
 }
 function renderFeed(){
-  $("feed").innerHTML = S.feed.length ? S.feed.map(f => `<li class="${f.goal ? "goal" : ""}">${f.html}<time>${new Date(f.t).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" })}</time></li>`).join("") : '<li class="empty">Items appear here the moment someone finds them.</li>';
+  $("feed").innerHTML = S.feed.length ? S.feed.map(f => `<li class="${f.goal ? "goal" : f.death ? "death" : ""}">${f.html}<time>${new Date(f.t).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" })}</time></li>`).join("") : '<li class="empty">Items appear here the moment someone finds them.</li>';
 }
 
 /* ---------- slot detail ---------- */
-function openSlot(s){ S.view = s; S.tab = null; S.histCap = 200; S.filter = ""; S.show = "missing"; S.hintQ = ""; S.itemQ = ""; $("listView").hidden = true; $("progView").hidden = true; $("detailView").hidden = false; setHash("slot-" + s); drawDetail(); window.scrollTo(0, 0); }
+function openSlot(s){ S.view = s; S.tab = null; S.histCap = 200; S.filter = ""; S.show = "missing"; S.hintQ = ""; S.itemQ = ""; $("listView").hidden = true; $("progView").hidden = true; $("deathView").hidden = true; $("detailView").hidden = false; setHash("slot-" + s); drawDetail(); window.scrollTo(0, 0); }
 function closeSlot(){ S.view = null; $("listView").hidden = false; $("progView").hidden = false; $("detailView").hidden = true; setHash(""); render(); }
 function setHash(h){ try { history.replaceState(null, "", h ? "#" + h : location.pathname + location.search); } catch(e){} }
 function readHash(){ const m = /^#slot-(\d+)$/.exec(location.hash); if(m && S.players[m[1]]) openSlot(+m[1]); }
@@ -741,6 +857,7 @@ function historyView(s){
     : sl.online === false ? `Last in game <b>${ago(last?.[1])}</b>` : "";
   let out = `<div class="group"><div class="stats"><span>Items received <b>${sl.items.length}</b></span>${pres ? `<span>${pres}</span>` : ""}</div>
     ${sl.online == null ? `<p class="sub" style="margin:0">${S.cfg.relay ? `The tracker hasn't seen ${who}'s game connect or leave yet, so it can't tell what came in while they were away. That starts once they next join or leave.` : "This page only knows what arrives while it's open. With the relay on the server, it remembers when every item arrived and when each player was away."}</p>` : ""}</div>`;
+  out += deathsGroup(s);
   if(away && away.idx.length){
     const n = away.idx.length, prog = away.idx.filter(i => sl.items[i].flags & 1);
     const span = away.to == null ? `since ${when(away.from)}` : `${when(away.from)} to ${dayLabel(away.from) === dayLabel(away.to) ? clock(away.to) : when(away.to)}`;
@@ -838,7 +955,7 @@ $("connectForm").addEventListener("submit", e => {
   try { const r = await fetch("config.json", { cache:"no-store" }); if(r.ok) S.cfg = await r.json(); } catch(e){}
   if(q.get("demo") != null || S.cfg.demo){   // demo: made-up players from demo/, no Archipelago server needed
     Object.assign(S, { demo:true, server:"demo", slotName:"" }); S.cfg.relay = true; stopped = false;
-    window.APTracker.internal = { S, conns, applySnap, applyDataPackage, onPrint, render, toast, slotAlias, itemName, locName, ensureSlot };
+    window.APTracker.internal = { S, conns, applySnap, applyDataPackage, onPrint, render, toast, slotAlias, itemName, locName, ensureSlot, addDeath };
     $("cBtn").disabled = true; $("cBtn").textContent = "Loading the demo…";
     return loadScript("demo/demo.js").catch(() => { $("cErr").textContent = "The demo files (demo/) aren't on this server."; });
   }
