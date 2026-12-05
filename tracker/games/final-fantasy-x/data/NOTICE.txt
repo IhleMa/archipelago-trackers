@@ -1,0 +1,3 @@
+ffx.json: each check's area and visit, the bosses between visits and each area's battle level, taken from
+the Final Fantasy X Archipelago world (FFX-AP, https://github.com/FFX-AP/Archipelago, MIT licence).
+The map, icons and texts are drawn and written for this tracker.

@@ -25,7 +25,7 @@ import asyncio, base64, collections, email.utils, gzip, hashlib, hmac, json, os,
 import socket, ssl, sys, threading, time, urllib.parse, uuid, zlib
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 PORT = int(os.environ.get("TRACKER_PORT") or 0)
 AP_HOST = "127.0.0.1"
 AP_PORT = int(os.environ.get("AP_PORT") or 38281)
@@ -36,6 +36,7 @@ HISTORY_FILE = os.environ.get("RELAY_HISTORY") or os.path.join(os.path.dirname(S
 CERTS = os.environ.get("TRACKER_CERTS") or os.path.join(os.environ.get("HOME") or ".", "certs")
 NON_GAME_TAGS = ("Tracker", "TextOnly", "HintGame")   # clients that aren't the game itself
 MAX_DEATHS = 3000         # per slot, kept on disk
+CHAR_NAME_GAMES = ("Path of Exile",)   # clients that send the in-game character's name as the DeathLink source, not the slot's
 SECRET = secrets.token_bytes(32)
 HINT_COMMANDS = ("!hint ", "!hint_location ")
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -140,6 +141,8 @@ class Relay:
         self.hist = {}          # slot -> {times: [arrival per item, None if unknown], sessions: [[start, end]], games, online}
         self.hist_seed = None
         self.save_pending = False
+        self.death_names = {}       # DeathLink source name -> slot, for games that send a character's name
+        self.unknown_deaths = []    # [time, source, cause] for deaths nobody could be matched to
 
     def snapshot(self):
         with lock:
@@ -159,7 +162,8 @@ class Relay:
                           "deaths": h["deaths"], "deathlink": h["dl"]}
                 if st.get("logic") is not None:
                     out[s]["logic"] = st["logic"]
-            return {"seed": self.seed, "team": self.team, "hint_cost": self.hint_cost, "slots": out, "version": VERSION}
+            return {"seed": self.seed, "team": self.team, "hint_cost": self.hint_cost, "slots": out, "version": VERSION,
+                    "unknown_deaths": self.unknown_deaths[-200:]}
 
 
 R = Relay()
@@ -203,7 +207,7 @@ def load_history(seed):
     """Called with the lock held, once the seed is known."""
     if R.hist_seed == seed:
         return
-    R.hist_seed, R.hist = seed, {}
+    R.hist_seed, R.hist, R.death_names, R.unknown_deaths = seed, {}, {}, []
     try:
         with open(HISTORY_FILE) as f:
             d = json.load(f)
@@ -212,6 +216,8 @@ def load_history(seed):
     if d.get("seed") != seed:
         return
     saved_at = d.get("saved") or time.time()
+    R.death_names = {str(k): int(v) for k, v in (d.get("death_names") or {}).items() if isinstance(v, int)}
+    R.unknown_deaths = [list(x) for x in d.get("unknown_deaths") or [] if isinstance(x, list) and len(x) == 3][-500:]
     for k, v in (d.get("slots") or {}).items():
         sessions = [list(x) for x in v.get("sessions") or [] if isinstance(x, list) and len(x) == 2]
         if sessions and sessions[-1][1] is None:     # the relay stopped while this game was connected
@@ -234,7 +240,7 @@ def save_history():
         R.save_pending = False
         if not R.hist_seed:
             return
-        d = {"seed": R.hist_seed, "saved": time.time(),
+        d = {"seed": R.hist_seed, "saved": time.time(), "death_names": R.death_names, "unknown_deaths": R.unknown_deaths[-500:],
              "slots": {str(k): {"times": v["times"], "sessions": v["sessions"][-100:], "checks": v["checks"],
                                    "deaths": v["deaths"][-MAX_DEATHS:], "dl": v["dl"]} for k, v in R.hist.items()}}
     try:
@@ -317,36 +323,57 @@ def deathlink_tag(slot, tags):
     save_history_soon()
 
 
+def death_source_slot(source):
+    """Which slot a DeathLink death came from. Most games send the slot's name; some (Path of Exile) send the
+    character's name, so an unknown name goes to the only slot that can have sent it, and is remembered.
+    Called with the lock held."""
+    low = source.lower()
+    for f in (lambda v: v["name"] == source, lambda v: v["alias"] == source,
+              lambda v: v["name"].lower() == low or v["alias"].lower() == low):
+        slot = next((int(k) for k, v in R.players.items() if f(v)), None)
+        if slot is not None:
+            hist(slot)["named"] = True     # this slot's game sends its own name
+            return slot
+    if source in R.death_names:
+        return R.death_names[source]
+    games = {int(k): v.get("game") for k, v in R.slot_info.items() if v.get("type") != 2}
+    pool = [s for s, g in games.items() if g in CHAR_NAME_GAMES] or list(games)
+    live = [s for s in pool if hist(s)["online"] and hist(s)["dl"] is not False and not hist(s).get("named")]
+    slot = pool[0] if len(pool) == 1 else live[0] if len(live) == 1 else None
+    if slot is not None:
+        R.death_names[source] = slot
+        log(f"DeathLink deaths from {source!r} count for {R.players.get(str(slot), {}).get('name', slot)}")
+    return slot
+
+
 def on_death(data):
-    """A DeathLink death: data has time, source (the player's name) and maybe a cause."""
+    """A DeathLink death: data has time, source (who died) and maybe a cause."""
     if not isinstance(data, dict):
         return
-    source = str(data.get("source") or "")
+    source = str(data.get("source") or "")[:80]
     try:
         t = float(data.get("time") or time.time())
     except (TypeError, ValueError):
         t = time.time()
     cause = str(data.get("cause") or "").strip()[:240]
     key = (source, round(t, 3))
+    now = round(time.time(), 1)    # the relay's clock, not the game's: a game's clock can be off
     with lock:
         if key in recent_deaths:      # the same death heard twice (a reconnect): count it once
             return
         recent_deaths.append(key)
-        slot = next((int(k) for k, v in R.players.items() if v["name"] == source), None)
+        slot = death_source_slot(source)
         if slot is None:
-            slot = next((int(k) for k, v in R.players.items() if v["alias"] == source), None)
-        if slot is None:
-            low = source.lower()
-            slot = next((int(k) for k, v in R.players.items() if v["name"].lower() == low or v["alias"].lower() == low), None)
-        if slot is None:
-            log(f"a DeathLink death from {source!r}, who isn't a player in this room")
-            return
-        h = hist(slot)
-        now = round(time.time(), 1)    # the relay's clock, not the game's: a game's clock can be off
-        h["deaths"].append([now, cause])
-        del h["deaths"][:-MAX_DEATHS]
-        h["dl"] = True
-        out = {"slot": slot, "time": now, "cause": cause, "count": len(h["deaths"])}
+            log(f"a DeathLink death from {source!r}, who couldn't be matched to a player")
+            R.unknown_deaths.append([now, source, cause])
+            del R.unknown_deaths[:-500]
+            out = {"slot": None, "source": source, "time": now, "cause": cause}
+        else:
+            h = hist(slot)
+            h["deaths"].append([now, cause])
+            del h["deaths"][:-MAX_DEATHS]
+            h["dl"] = True
+            out = {"slot": slot, "time": now, "cause": cause, "count": len(h["deaths"])}
     broadcast("death", out)
     save_history_soon()
 

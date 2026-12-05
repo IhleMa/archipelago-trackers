@@ -1,0 +1,4 @@
+cyberpunk.json: facts about the checks of 247Tossing's Cyberpunk 2077 Archipelago world
+(https://github.com/247Tossing/cyberpunk_archipelago): each check's name, kind, the districts it touches,
+the quest that has to come before it, and the item names with how many copies each has. Nothing else from
+that repository is copied here. The map, icons and texts are drawn and written for this tracker.

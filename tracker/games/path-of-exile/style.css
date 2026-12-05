@@ -1,59 +1,201 @@
-/* Path of Exile: always the game's dark stash look, in both page themes. Scoped to .poe */
-@import url("https://fonts.googleapis.com/css2?family=Alegreya+SC:wght@500;700&display=swap");
-.poe{--bg:#0d0b09;--panel:#1a1612;--edge:#4a3d2c;--tx:#c8c0b2;--dim:#6f665a;--gold:#e2c89a;
-  --normal:#c8c8c8;--magic:#8888ff;--rare:#ffff77;--unique:#af6025;--gem:#1ba29b;
-  --cell:min(54px,calc((100vw - 110px)/8.4));--face:"Alegreya SC",Georgia,"Times New Roman",serif;
-  background:var(--bg);color:var(--tx);border:1px solid var(--edge);border-radius:6px;padding:16px;display:flex;flex-direction:column;gap:18px}
-.poe h3{font-family:var(--face);font-weight:700;font-size:17px;color:var(--gold);letter-spacing:.02em;margin:0}
-.poe .dim{font-size:12px;color:var(--dim)}
-.poe .gold{color:var(--gold);font-family:var(--face)}
-.poe .big{font-family:var(--face);font-size:30px;color:var(--gold);line-height:1}
-.poe .row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px}
-.poe-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
-.poe-equip{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
-.poe-side{display:flex;flex-direction:column;gap:12px;flex:1 1 200px;max-width:300px}
-.poe .r-normal{--c:var(--normal)}.poe .r-magic{--c:var(--magic)}.poe .r-rare{--c:var(--rare)}.poe .r-unique{--c:var(--unique)}.poe .locked{--c:#3a332b}
+/* Path of Exile: dark stone and tarnished bronze, the way the game's panels look. Waypoint blue for what you can do now,
+   gold for what's cleared, item rarity colours (white, blue, yellow, brown-orange) on the equipment.
+   Things that move: ash drifting through the banner, fog over Wraeclast, waypoints turning where an act is open, light
+   along the road you've walked. All of it stops for people who ask for reduced motion.
+   Same look in both page themes. Scoped to .poe */
+@import url("https://fonts.googleapis.com/css2?family=Spectral+SC:wght@500;600&family=Spectral:ital,wght@0,400;0,500;1,400&display=swap");
+.poe{--bg:#0c0a08;--panel:#16120d;--panel2:#1d1812;--rim:#3d3124;--bronze:#8a7150;--gold:#dfcf99;--gold2:#fff1c4;--ink:#e6dccb;--dim:#9b8f7c;
+  --wp:#5fc3ff;--wp2:#c8ecff;--normal:#c8c8c8;--magic:#8888ff;--rare:#ffff77;--unique:#af6025;--red:#d4513b;
+  --head:"Spectral SC",Georgia,serif;--body:"Spectral",Georgia,serif;
+  background:radial-gradient(ellipse 80% 50% at 50% 0%,rgba(223,207,153,.06),transparent 70%),var(--bg);
+  color:var(--ink);font-family:var(--body);font-size:16.5px;line-height:1.4;border:1px solid var(--rim);box-shadow:inset 0 0 0 1px #000,inset 0 0 0 3px #2a2118;
+  padding:22px;display:flex;flex-direction:column;gap:24px}
+.poe h3{font-family:var(--head);font-weight:500;font-size:20px;letter-spacing:.05em;margin:0 0 12px;color:var(--gold)}
+.poe h3 small{font-family:var(--body);font-size:14.5px;color:var(--dim);margin-left:8px}
+.poe [data-hint]{cursor:pointer}
+.poe [data-hint]:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.poe-i{fill:currentColor;flex:none}
+.poe-quiet{margin:0;color:var(--dim);font-size:15px}
 
-/* the inventory grid follows the in-game equipment layout (8 × 6 cells) */
-.poe-inv{display:grid;grid-template-columns:repeat(8,var(--cell));grid-template-rows:repeat(6,var(--cell));gap:5px;padding:14px;border:1px solid var(--edge);background:radial-gradient(ellipse at 50% 40%,#1f1a14,var(--bg) 75%)}
-.poe-flasks{display:grid;grid-template-columns:repeat(5,var(--cell));grid-auto-rows:calc(var(--cell)*1.6);gap:5px;padding:10px 14px;border:1px solid var(--edge);border-top:0;background:var(--bg)}
-.poe-slot{position:relative;border:2px solid var(--c);background:linear-gradient(180deg,color-mix(in srgb,var(--c) 14%,#0a0907),#0a0907 70%);box-shadow:inset 0 0 14px color-mix(in srgb,var(--c) 30%,transparent),0 0 0 1px #000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:3px;text-align:center;min-width:0;overflow:hidden}
-.poe-slot.locked{border-style:dashed;box-shadow:inset 0 0 0 1px #000;background:#0a0907}
-.poe-slot .sn{font-family:var(--face);font-weight:700;font-size:12px;line-height:1.05;color:var(--tx)}
-.poe-slot .sr{font-family:var(--face);font-size:11px;color:var(--c)}
-.poe-slot.locked .sn,.poe-slot.locked .sr{color:var(--dim)}
-.poe-slot .lk{position:absolute;top:3px;right:4px;font-family:var(--face);font-size:11px;color:var(--rare)}
-.poe-slot .types{display:flex;flex-direction:column;width:100%;font-size:11px;line-height:1.25;margin-top:2px}
-.poe-slot .types span{color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.poe-slot .types span.locked{color:var(--dim)}
-.poe-slot .types span:hover{text-decoration:underline}
-.poe-flasks .poe-slot{border-radius:0 0 40% 40%/0 0 22% 22%}
-.s-weapon{grid-area:1/1/5/3}.s-offhand{grid-area:1/7/5/9}.s-helmet{grid-area:1/4/3/6}.s-body{grid-area:3/4/6/6}.s-amulet{grid-area:2/6/3/7}
-.s-ringl{grid-area:4/3/5/4}.s-ringr{grid-area:4/6/5/7}.s-gloves{grid-area:5/2/7/4}.s-belt{grid-area:6/4/7/6}.s-boots{grid-area:5/6/7/8}
-.s-amulet .sn,.s-ringl .sn,.s-ringr .sn{font-size:11px}
+/* ---------- the waypoint ---------- */
+.poe-wp{width:100%;height:100%;overflow:visible}
+.poe-wp .glow{fill:rgba(95,195,255,0)}
+.poe-wp .stone{fill:#221c15;stroke:#5a4a36;stroke-width:2}
+.poe-wp .runes{fill:none;stroke:#4a3e2e;stroke-width:3;stroke-dasharray:2 4}
+.poe-wp .core{fill:#3a3126}
+.poe-wp.go .glow{fill:rgba(95,195,255,.20);animation:poe-breathe 2.6s ease-in-out infinite}
+.poe-wp.go .runes{stroke:var(--wp);transform-origin:24px 24px;animation:poe-turn 14s linear infinite;filter:drop-shadow(0 0 3px var(--wp))}
+.poe-wp.go .core{fill:var(--wp2);filter:drop-shadow(0 0 6px var(--wp))}
+.poe-wp.done .stone{stroke:var(--gold)}.poe-wp.done .runes{stroke:#a38d6d}.poe-wp.done .core{fill:var(--gold);filter:drop-shadow(0 0 5px rgba(223,207,153,.7))}
+.poe-wp.done .glow{fill:rgba(223,207,153,.10)}
+@keyframes poe-turn{to{transform:rotate(360deg)}}
+@keyframes poe-breathe{50%{fill:rgba(95,195,255,.36)}}
 
-.poe .legend{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:13px}
-.poe .lg{display:flex;align-items:center;gap:6px}
-.poe .lg i{width:14px;height:14px;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 18%,#0a0907)}
-.poe .lg.locked i{border-style:dashed;border-color:var(--dim)}
-.poe-box{border:1px solid var(--edge);background:var(--panel);padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
-.poe-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
-.poe-cols.three{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.poe .pips{display:flex;gap:4px}
-.poe .pips i{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--dim)}
-.poe .pips i.on{background:var(--rare);border-color:var(--rare)}
-.poe .classes{display:flex;flex-direction:column;gap:6px;font-size:13px}
-.poe .cl{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
-.poe .cl b{font-family:var(--face);min-width:84px;color:var(--dim)}
-.poe .cl b.on{color:var(--gold)}
-.poe .asc{font-size:12px;padding:1px 7px;border:1px solid var(--edge);color:var(--dim)}
-.poe .asc.on{border-color:var(--gold);color:var(--gold)}
-.poe .gems{display:flex;flex-wrap:wrap;gap:4px}
-.poe .gem{font-size:12px;padding:2px 8px;border:1px solid color-mix(in srgb,var(--gem) 60%,transparent);color:var(--gem);background:color-mix(in srgb,var(--gem) 10%,var(--panel))}
-.poe .gem.sup{--gem:#6fa0c8}.poe .gem.util{--gem:#9cbb5a}
-@media (max-width:560px){
-  .poe{padding:12px}
-  .poe-inv,.poe-flasks{--cell:calc((100vw - 124px)/8);gap:4px;padding:8px}
-  .poe-slot .sn{font-size:10.5px}.poe-slot .sr{font-size:9.5px}.poe-slot .types{font-size:10px}
-  .s-amulet .sn,.s-ringl .sn,.s-ringr .sn{font-size:8.5px}.s-amulet,.s-ringl,.s-ringr{padding:1px}
+/* ---------- banner ---------- */
+.poe-banner{position:relative;overflow:hidden;display:grid;grid-template-columns:90px minmax(0,1fr) auto;gap:14px 24px;align-items:center;margin:-22px -22px 0;padding:22px 26px;
+  background:radial-gradient(ellipse 35% 140% at 6% 100%,rgba(95,195,255,.16),transparent 60%),linear-gradient(180deg,#221b13,#0e0b08);border-bottom:1px solid var(--bronze);
+  box-shadow:inset 0 -3px 0 #2a2118}
+.poe-banner>.poe-wp{position:relative;width:90px;height:90px}
+.poe-ash{position:absolute;inset:0;pointer-events:none}
+.poe-ash i{position:absolute;top:-6px;width:3px;height:3px;border-radius:50%;background:#bcb3a3;opacity:0;animation:poe-ash 8s linear infinite}
+@keyframes poe-ash{0%{transform:translate(0,0);opacity:0}15%{opacity:.6}100%{transform:translate(var(--x),190px);opacity:0}}
+.poe-title{position:relative;min-width:0}
+.poe-title small{font-size:12.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+.poe-title h2{font-family:var(--head);font-weight:600;font-size:40px;letter-spacing:.04em;line-height:1.05;margin:2px 0 4px;color:var(--gold);text-shadow:0 2px 0 #000,0 0 18px rgba(223,207,153,.25)}
+.poe-title p{margin:0;color:var(--dim);font-size:16px}
+.poe-title p b{color:var(--gold);font-weight:500}
+.poe-banner.won h2{color:var(--gold2)}
+.poe-note{margin-top:6px!important;font-size:14px!important;font-style:italic}
+.poe-nums{position:relative;display:flex}
+.poe-nums>div{padding:0 18px;border-left:1px solid var(--rim);display:flex;flex-direction:column}
+.poe-nums b{font-family:var(--head);font-weight:500;font-size:36px;line-height:1}
+.poe-nums b em{font-style:normal;font-size:18px;color:var(--dim)}
+.poe-nums span{color:var(--dim);font-size:14px}
+.poe-nums .go b{color:var(--wp);text-shadow:0 0 14px rgba(95,195,255,.55)}
+
+/* ---------- Wraeclast ---------- */
+.poe-mapwrap{margin:0 -4px}
+.poe-map{position:relative;aspect-ratio:1000/560;border:1px solid var(--rim);box-shadow:inset 0 0 0 3px #1a140e,inset 0 0 60px #000;
+  background:radial-gradient(ellipse 30% 30% at 20% 70%,rgba(80,110,90,.12),transparent 70%),radial-gradient(ellipse 25% 30% at 55% 45%,rgba(160,120,70,.10),transparent 70%),
+    radial-gradient(ellipse 30% 25% at 80% 30%,rgba(190,150,90,.10),transparent 70%),repeating-linear-gradient(35deg,transparent 0 22px,rgba(255,255,255,.012) 22px 23px),linear-gradient(180deg,#1a1611,#0d0b08)}
+.poe-fog{position:absolute;inset:0;pointer-events:none;opacity:.6;
+  background:radial-gradient(ellipse 20% 9% at 30% 30%,rgba(200,190,170,.08),transparent 70%),radial-gradient(ellipse 25% 8% at 70% 70%,rgba(200,190,170,.07),transparent 70%);animation:poe-fog 50s ease-in-out infinite alternate}
+@keyframes poe-fog{to{background-position:70px 10px,-60px -12px}}
+.poe-road{position:absolute;inset:0;width:100%;height:100%}
+.poe-road path{fill:none;vector-effect:non-scaling-stroke;stroke-linecap:round}
+.poe-road .base{stroke:#4a3e2e;stroke-width:3;stroke-dasharray:1 8}
+.poe-road .lit{stroke:var(--wp);stroke-width:2.5;opacity:.7;filter:drop-shadow(0 0 4px var(--wp))}
+.poe-act{position:absolute;z-index:2;width:0;height:0;display:flex;flex-direction:column;align-items:center;outline:none}
+.poe-node{position:relative;flex:none;width:48px;height:48px;margin-top:-24px;cursor:pointer;border-radius:50%}
+.poe-act strong{margin-top:1px;width:max-content;max-width:150px;text-align:center;font-family:var(--head);font-weight:500;font-size:14px;line-height:1.1;color:var(--ink);text-shadow:0 2px 3px #000,0 0 6px #000}
+.poe-act small{font-size:13px;color:var(--dim);font-style:italic;white-space:nowrap;text-shadow:0 1px 2px #000}
+.poe-cnt{position:absolute;top:-6px;right:-12px;min-width:22px;height:21px;padding:0 6px;border-radius:11px;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:13px;
+  background:#1f6f9e;color:#fff;box-shadow:0 0 0 2px #0a0806,0 0 10px rgba(95,195,255,.7)}
+.poe-act.go small{color:var(--wp)}
+.poe-act.done strong{color:var(--gold2)}.poe-act.done small{color:var(--gold)}
+.poe-act.shut{opacity:.6}
+.poe-act:hover .poe-node,.poe-act.open .poe-node,.poe-act:focus-visible .poe-node{box-shadow:0 0 0 2px rgba(223,207,153,.8)}
+.poe-act:hover,.poe-act.open{z-index:9;opacity:1}
+.poe-pop{display:none;position:absolute;z-index:10;left:50%;top:60px;width:max-content;min-width:250px;max-width:340px;padding:12px 14px;cursor:default;text-align:left;transform:translateX(-50%);
+  background:linear-gradient(180deg,#221b13,#110d09);border:1px solid var(--bronze);box-shadow:0 0 0 1px #000,0 14px 30px rgba(0,0,0,.75);font-size:15px}
+.poe-pop.l{left:auto;right:-14px;transform:none}
+.poe-pop.r{left:-14px;transform:none}
+.poe-pop.u{top:auto;bottom:34px}
+.poe-act:hover>.poe-pop,.poe-act.open>.poe-pop{display:block;animation:poe-pop .15s ease-out}
+.poe-act.open>.poe-pop{animation:none}
+@keyframes poe-pop{from{opacity:0}}
+.poe-pop header{display:flex;flex-direction:column;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--rim)}
+.poe-pop header b{font-family:var(--head);font-weight:500;font-size:18px;color:var(--gold)}
+.poe-pop header span{color:var(--dim);font-size:14px}
+.poe-pop header em{font-style:normal;color:var(--wp);font-weight:500}
+.poe-need{list-style:none;margin:4px 0 8px;padding:0;display:flex;flex-direction:column;gap:2px}
+.poe-need li{display:flex;justify-content:space-between;gap:14px;font-size:14.5px;color:#e8a07a}
+.poe-need li b{font-weight:500}
+.poe-need li em{font-style:normal;color:var(--dim)}
+.poe-need li.ok{color:var(--dim)}
+.poe-need li.ok b{color:#9fd39a}
+.poe-plist{list-style:none;margin:6px 0 0;padding:6px 0 0;border-top:1px solid var(--rim);display:flex;flex-direction:column;gap:2px}
+.poe-plist li{font-size:14.5px;color:var(--dim)}
+.poe-plist.go li{color:var(--ink)}
+.poe-plist li::before{content:"";display:inline-block;width:6px;height:6px;margin-right:8px;transform:rotate(45deg) translateY(-2px);background:#5a4a36}
+.poe-plist.go li::before{background:var(--wp)}
+.poe-plist li.more{font-style:italic}.poe-plist li.more::before{display:none}
+.poe-legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:-12px 2px 0;font-size:14.5px;color:var(--dim)}
+.poe-legend span{display:inline-flex;align-items:center;gap:7px}
+.poe-legend span[class]::before{content:"";width:11px;height:11px;border-radius:50%}
+.poe-legend .go::before{background:var(--wp);box-shadow:0 0 7px var(--wp)}
+.poe-legend .done::before{background:var(--gold)}
+.poe-legend .shut::before{background:#3a3126;box-shadow:0 0 0 1px #5a4a36}
+.poe-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;align-items:start}
+.poe-area{background:var(--panel);border:1px solid var(--rim);border-top:2px solid var(--wp)}
+.poe-area summary{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 12px;cursor:pointer;list-style:none}
+.poe-area summary::-webkit-details-marker{display:none}
+.poe-area summary .poe-wp{width:28px;height:28px}
+.poe-area summary b{font-family:var(--head);font-weight:500;font-size:16px;color:var(--gold)}
+.poe-area summary em{font-style:normal;font-weight:500;color:var(--wp)}
+.poe-area ul{list-style:none;margin:0;padding:0 14px 12px 48px;display:flex;flex-direction:column;gap:2px;font-size:15px}
+.poe-area li::before{content:"";display:inline-block;width:6px;height:6px;margin:0 8px 0 -14px;transform:rotate(45deg) translateY(-2px);background:var(--wp)}
+
+/* ---------- character ---------- */
+.poe-char{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px;align-items:start}
+.poe-equip,.poe-side>section,.poe-gembox{background:linear-gradient(180deg,#1a150f,#100c09);border:1px solid var(--rim);box-shadow:inset 0 0 0 1px #000;padding:14px 16px}
+.poe-side{display:flex;flex-direction:column;gap:16px}
+.poe-inv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(4,72px);gap:8px;grid-template-areas:"weapon helmet helmet offhand" "weapon body body offhand" "ringl body body ringr" "gloves belt amulet boots"}
+.s-weapon{grid-area:weapon}.s-offhand{grid-area:offhand}.s-helmet{grid-area:helmet}.s-body{grid-area:body}.s-amulet{grid-area:amulet}
+.s-ringl{grid-area:ringl}.s-ringr{grid-area:ringr}.s-gloves{grid-area:gloves}.s-belt{grid-area:belt}.s-boots{grid-area:boots}
+.poe-slot{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;min-width:0;padding:6px;text-align:center;
+  background:radial-gradient(ellipse at 50% 40%,#211b14,#0c0a07 80%);border:1px solid #3d3124;box-shadow:inset 0 0 12px #000;color:var(--dim)}
+.poe-slot .sn{font-family:var(--head);font-size:14px;color:var(--ink)}
+.poe-slot .sr{font-size:13.5px}
+.poe-slot .types{display:flex;flex-wrap:wrap;justify-content:center;gap:3px}
+.poe-slot .types span{font-size:12px;padding:0 5px;border:1px solid #2e251b;color:#6f6455}
+.poe-slot.locked{opacity:.75}
+.poe-slot.locked .sr{color:#6f6455}
+.poe-slot.r-normal{border-color:#7a7a7a;box-shadow:inset 0 0 14px rgba(200,200,200,.10)}.poe-slot.r-normal .sr{color:var(--normal)}
+.poe-slot.r-magic{border-color:#5a5ad0;box-shadow:inset 0 0 16px rgba(136,136,255,.22)}.poe-slot.r-magic .sr{color:var(--magic)}
+.poe-slot.r-rare{border-color:#b8b84a;box-shadow:inset 0 0 16px rgba(255,255,119,.18)}.poe-slot.r-rare .sr{color:var(--rare)}
+.poe-slot.r-unique{border-color:var(--unique);box-shadow:inset 0 0 18px rgba(175,96,37,.35),0 0 8px rgba(175,96,37,.25)}.poe-slot.r-unique .sr{color:#e0883a}
+.poe-slot .types span.r-normal{color:var(--normal);border-color:#555}.poe-slot .types span.r-magic{color:var(--magic);border-color:#3d3d8a}
+.poe-slot .types span.r-rare{color:var(--rare);border-color:#6d6d2a}.poe-slot .types span.r-unique{color:#e0883a;border-color:#6d3c18}
+.poe-links{display:flex;gap:3px}
+.poe-links i{width:9px;height:9px;border-radius:50%;background:#2b2319;box-shadow:inset 0 0 0 1px #4a3e2e}
+.poe-links i.on{background:radial-gradient(circle at 35% 35%,#fff3c0,#c9a64a);box-shadow:0 0 5px rgba(223,207,153,.6)}
+.poe-flasks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:10px}
+.poe-flask{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px 6px;background:#0d0a07;border:1px solid #3d3124;color:#3a3126;font-size:12.5px}
+.poe-flask span{color:var(--dim)}
+.poe-flask.r-normal{color:#bdbdbd}.poe-flask.r-magic{color:var(--magic)}.poe-flask.r-unique{color:#e0883a}
+.poe-flask:not(.locked) .poe-i{filter:drop-shadow(0 0 5px currentColor)}
+.poe-legend2{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px;font-size:13.5px;color:var(--dim)}
+.poe-legend2 .lg{display:inline-flex;align-items:center;gap:5px}
+.poe-legend2 .lg i{width:10px;height:10px;border:1px solid}
+.poe-legend2 .r-normal i{border-color:#7a7a7a}.poe-legend2 .r-magic i{border-color:#5a5ad0}.poe-legend2 .r-rare i{border-color:#b8b84a}.poe-legend2 .r-unique i{border-color:var(--unique)}.poe-legend2 .locked i{border-color:#3d3124}
+.poe-orbring{display:flex;align-items:center;gap:14px}
+.poe-orbring b{display:grid;place-items:center;width:74px;height:74px;border-radius:50%;font-family:var(--head);font-weight:600;font-size:28px;color:var(--gold2);
+  background:radial-gradient(circle at 40% 35%,#3a2f20,#120e0a 75%);box-shadow:0 0 0 2px #5a4a36,0 0 0 5px #1a140e,0 0 0 6px #8a7150,0 0 18px rgba(223,207,153,.25)}
+.poe-orbring span{color:var(--dim)}
+.poe-classes{display:flex;flex-direction:column;gap:5px}
+.poe-cl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px;align-items:center;font-size:14.5px;color:#6f6455}
+.poe-cl b{display:inline-flex;align-items:center;gap:5px;font-family:var(--head);font-weight:500}
+.poe-cl b small{font-family:var(--body);font-size:12px;color:var(--gold)}
+.poe-cl div{display:flex;flex-wrap:wrap;gap:4px}
+.poe-cl div span{padding:0 6px;border:1px solid #2e251b;font-size:13.5px}
+.poe-cl.on b{color:var(--gold)}
+.poe-cl div span.on{color:var(--gold2);border-color:var(--bronze);background:rgba(223,207,153,.08)}
+.poe-unlock{display:inline-flex;align-items:center;gap:5px;margin:10px 8px 0 0;padding:2px 8px;border:1px dashed #3d3124;color:#6f6455;font-size:14px}
+.poe-unlock.on{border:1px solid var(--red);color:#f08a72}
+.poe-gemcols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.poe-gems{display:flex;flex-wrap:wrap;gap:5px;max-height:440px;overflow:auto;align-content:flex-start}
+.poe-gems span{display:inline-flex;align-items:center;gap:5px;padding:1px 8px 1px 5px;background:#0d0a07;border:1px solid #2e251b;font-size:14px}
+.poe-gembox.sk .poe-i{color:#7fe0d0;filter:drop-shadow(0 0 3px rgba(127,224,208,.6))}
+.poe-gembox.sup .poe-i{color:#8aa4ff;filter:drop-shadow(0 0 3px rgba(138,164,255,.6))}
+.poe-gembox.util .poe-i{color:#c9e07f;filter:drop-shadow(0 0 3px rgba(201,224,127,.6))}
+
+/* keep animations in step across re-renders (see NOW() in tracker.js) */
+.poe *,.poe *::before,.poe *::after{animation-delay:calc(var(--now,0) * -1s)!important}
+.poe .poe-ash i{animation-delay:calc(var(--now,0) * -1s - var(--d))!important}
+.poe .poe-pop{animation-delay:0s!important}
+@media (prefers-reduced-motion:reduce){.poe *,.poe *::before,.poe *::after{animation:none!important}}
+@media (max-width:900px){
+  .poe-banner{grid-template-columns:76px minmax(0,1fr)}
+  .poe-banner>.poe-wp{width:76px;height:76px}
+  .poe-nums{grid-column:1/-1}
+  .poe-nums>div:first-child{padding-left:0;border-left:0}
+  .poe-char{grid-template-columns:1fr}
+  .poe-gemcols{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .poe{padding:12px;font-size:16px}
+  .poe-banner{margin:-12px -12px 0;padding:16px;grid-template-columns:60px minmax(0,1fr)}
+  .poe-banner>.poe-wp{width:60px;height:60px}
+  .poe-title h2{font-size:30px}
+  .poe-nums>div{padding:0 12px}
+  .poe-nums b{font-size:28px}
+  .poe-mapwrap{overflow-x:auto;margin:0 -12px;padding:0 40px}
+  .poe-map{min-width:760px}
+  .poe-inv{grid-template-rows:repeat(4,64px);gap:5px}
+  .poe-slot .types span{font-size:11px;padding:0 3px}
+  .poe-cl{grid-template-columns:1fr}
+  .poe-act:hover:not(.open)>.poe-pop{display:none}
+  .poe-act.open>.poe-pop{position:fixed;width:auto;min-width:0;left:12px;right:12px;top:auto;bottom:12px;max-width:none;max-height:60vh;overflow:auto;transform:none}
+  .poe-act.open>.poe-pop::after{content:"Tap the waypoint again or anywhere else to close";display:block;margin-top:8px;font-size:12.5px;color:var(--dim)}
 }

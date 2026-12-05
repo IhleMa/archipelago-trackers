@@ -23,7 +23,8 @@ import hashlib, importlib, json, traceback, logging, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AP = os.environ.get("AP_SOURCE") or os.path.join(HERE, "ap")
-GAMES = {"Stardew Valley", "Borderlands 2", "Spyro 2", "Ocarina of Time", "Pokemon Platinum", "Slay the Spire", "Slay the Spire II", "Satisfactory", "PathOfExile2", "Dark Souls III", "Dark Souls Remastered", "Minecraft"}
+GAMES = {"Stardew Valley", "Borderlands 2", "Spyro 2", "Ocarina of Time", "Pokemon Platinum", "Slay the Spire", "Slay the Spire II", "Satisfactory", "PathOfExile2", "Dark Souls III", "Dark Souls Remastered", "Minecraft",
+         "Cyberpunk 2077", "Final Fantasy X"}
 EXTERNAL = {
     "Borderlands 2": {"repo": "EdricY/Bouncy-Loot-God", "path": "worlds/borderlands2", "folder": "borderlands2",
                       "version": lambda sd: str(sd.get("version") or "")},
@@ -40,6 +41,12 @@ EXTERNAL = {
     # qixils' NeoForgeAP world (released only as an apworld); seeds from the old world that Archipelago shipped up to
     # 0.6.1 come from that release instead. See _mc_version.
     "Minecraft": {"folder": "minecraft", "version": lambda sd, locations=(): _mc_version(sd, locations), "fetch": lambda want, out: _mc_fetch(want, out)},
+    # slot data doesn't name the world version (its "world_version" is the client protocol): follow the newest release
+    "Cyberpunk 2077": {"folder": "cyberpunk2077", "version": lambda sd: _latest_tag("247Tossing/cyberpunk_archipelago", "cyberpunk2077"),
+                       "fetch": lambda want, out: _release_asset("247Tossing/cyberpunk_archipelago", want, "cyberpunk2077.apworld", "cyberpunk2077", out)},
+    # slot data has the world version; each release carries ffx.apworld under the tag v<version>
+    "Final Fantasy X": {"folder": "ffx", "version": lambda sd: str(sd.get("WorldVersion") or ""),
+                        "fetch": lambda want, out: _release_asset("FFX-AP/Archipelago", f"v{want}" if want else "latest", "ffx.apworld", "ffx", out)},
     "PathOfExile2": {"repo": "IhleMa/poe2-apworld", "path": "worlds/PathOfExile2", "folder": "PathOfExile2", "branch": "main"},
     # slot data has the world version, but the repo tags its releases by the mod's version: find the tag that has it
     "Slay the Spire II": {"repo": "dlueben1/Slay-the-Spire-2-Archipelago", "path": "world/spire2", "folder": "spire2",
@@ -87,6 +94,31 @@ def _tags_with_world_version(repo, manifest, want, look=30):
     except Exception as e:
         print(f"ap_logic: couldn't look up {repo}'s release tags: {e}", file=sys.stderr)
     return found + ["refs/heads/main"]
+
+
+_latest = {}   # repo -> (tag, when looked up)
+
+
+def _latest_tag(repo, folder):
+    """A repo's newest release tag (asked at most every 15 minutes); the installed one if GitHub can't be asked."""
+    tag, when = _latest.get(repo, (None, 0))
+    if tag and time.time() - when < 900:
+        return tag
+    r = subprocess.run(["curl", "-fsSL", "--max-time", "30", f"https://api.github.com/repos/{repo}/releases/latest"], capture_output=True, text=True)
+    try:
+        loc = [json.loads(r.stdout)["tag_name"]] if r.returncode == 0 else []
+    except (ValueError, KeyError, TypeError):
+        loc = []
+    if not loc:     # the API's hourly limit: the release page redirects to the tag too
+        r = subprocess.run(["curl", "-sSI", "--max-time", "30", f"https://github.com/{repo}/releases/latest"], capture_output=True, text=True)
+        loc = [l.split("/tag/", 1)[1].strip() for l in r.stdout.splitlines() if l.lower().startswith("location:") and "/tag/" in l]
+    if not loc:
+        try:
+            return open(os.path.join(AP, "worlds", folder, ".version")).read().strip() or "latest"
+        except OSError:
+            return "latest"
+    _latest[repo] = (loc[-1], time.time())
+    return loc[-1]
 
 
 def _codeload(repo, ref, path, out):
@@ -266,6 +298,51 @@ def _dsr_options(sd, locations=()):
     return o
 
 
+_CP_BITS = {"westbrook": 0, "city_center": 1, "heywood": 2, "santo_domingo": 3, "pacifica": 4, "badlands": 5, "dogtown": 6}
+
+
+def _cp_options(sd, locations=()):
+    """Cyberpunk 2077: district gating comes from slot data; which content is in the pool (gigs, tarot, side quests,
+    vendors, Phantom Liberty, the goal) is read off which locations the slot has."""
+    from worlds.cyberpunk2077 import Cyberpunk2077World
+    from worlds.cyberpunk2077.locations import location_table, LocationCategory as C
+    mask = int(sd.get("district_token_gated_major_mask") or 0)
+    o = {"district_restriction_type": 1 if sd.get("restrict_by_major_district") or mask else 0,
+         "restrict_by_sub_district": bool(sd.get("restrict_by_sub_district")),
+         "weapon_restriction_type": int(sd.get("weapon_restriction_type") or 0),
+         "death_link": bool(sd.get("death_link")), "vendor_sanity": bool(sd.get("vendor_sanity"))}
+    for k, b in _CP_BITS.items():
+        o[f"district_restrict_{k}"] = bool(mask >> b & 1)
+    for k in ("pistol", "melee", "rifle", "sniper", "lmg", "shotgun", "smg"):
+        o[f"weapon_restrict_{k}"] = bool(sd.get(f"weapon_restrict_{k}"))
+    if locations:
+        have = set(locations)
+        ids = Cyberpunk2077World.location_name_to_id
+        rows = [d for d in location_table.values() if d.code is not None and not d.retired and ids.get(d.display_name) in have]
+        cats = {d.category for d in rows}
+        o["include_gigs"] = C.GIG in cats
+        o["include_tarot"] = C.TAROT in cats
+        o["include_cyber_psycho_sighting"] = C.CYBERPSYCHO in cats
+        o["include_ncpd_hustles"] = C.NCPD_HUSTLE in cats
+        o["include_minor_quests"] = C.MINOR_QUEST in cats
+        o["include_phantom_liberty_dlc"] = any(d.dlc_only or "Dogtown" in d.regions for d in rows)
+        if cats & {C.SIDE_QUEST, C.DLC_SIDE, C.ENDING_SIDE_QUEST}:
+            o["completion_goal"] = 1
+        elif rows and all(d.dlc_only or d.display_name in ("Lifepath Chosen", "Ending Reached") for d in rows):
+            o["completion_goal"] = 2
+        else:
+            o["completion_goal"] = 0
+        subs = {d.vendor_subtype for d in rows if d.category == C.VENDOR}
+        for k, sub in (("ripperdocs", "ripperdoc"), ("gunsmiths", "gunsmith"), ("clothing", "clothing"), ("melee", "melee"), ("netrunners", "netrunner")):
+            o[f"vendor_{k}"] = sub in subs
+    return o
+
+
+def _ffx_fix(sd):
+    # its tracker support reads customization_recipes back, but the world never writes it (it doesn't affect logic)
+    return sd if "customization_recipes" in sd else dict(sd, customization_recipes=0)
+
+
 # NeoForgeAP releases by the client_version their seeds carry (2.1 and later also put every option in slot data)
 _MC_RELEASES = {9: "v2.0.1", 10: "v2.1.3", 11: "v2.2.1"}
 
@@ -320,7 +397,11 @@ ADAPT = {"Spyro 2": {"options": _spyro_options, "after_early": _spyro_after_earl
          # options from slot data, plus the ones it leaves out read off which locations the slot has
          "Dark Souls III": {"options": _ds3_options, "fix": _ds3_fix, "variant": _ds3_variant, "samples": 2},
          "Dark Souls Remastered": {"options": _dsr_options},
-         "Minecraft": {"options": _mc_options, "variant": _mc_variant, "samples": 2}}
+         "Minecraft": {"options": _mc_options, "variant": _mc_variant, "samples": 2},
+         # district gates from slot data; content toggles and the goal read off which locations the slot has
+         "Cyberpunk 2077": {"options": _cp_options},
+         # rebuilds itself from slot data (Universal Tracker support); one key it reads back is missing
+         "Final Fantasy X": {"fix": _ffx_fix}}
 
 warnings.filterwarnings("ignore")
 os.environ.setdefault("SKIP_REQUIREMENTS_UPDATE", "1")

@@ -1,0 +1,3 @@
+acts.json, gems.json and logic.json: taken from the Path of Exile Archipelago world
+(StuBob, https://github.com/stubobis1/Archipelago, MIT licence): which act each check belongs to, the gems,
+and the item lists and amounts that its act rule counts. The map, icons and texts are drawn and written for this tracker.

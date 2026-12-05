@@ -5,7 +5,7 @@
    games/<folder>/ (see games/README.md). */
 "use strict";
 (() => {
-const VERSION = "1.7.0";
+const VERSION = "1.8.0";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = {
@@ -329,7 +329,7 @@ function openStream(){
   on("logic", x => { const sl = ensureSlot(x.slot); sl.logic = x.note ? null : new Set(x.logic); sl.logicGoal = x.note ? null : x.goal; sl.logicNote = x.note || null;
     sl.logicMaybe = x.maybe ? new Set(x.maybe) : null; sl.logicGoalMaybe = !!x.goal_maybe; render(); });
   on("presence", p => { const sl = ensureSlot(p.slot); sl.online = p.online; sl.sessions = p.sessions || []; render(); });
-  on("death", d => addDeath(d.slot, d.time, d.cause, true));
+  on("death", d => d.slot == null ? addUnknownDeath(d.source, d.time, d.cause, true) : addDeath(d.slot, d.time, d.cause, true));
   on("deathlink", d => { ensureSlot(d.slot).dl = d.on; render(); });
   on("reset", () => { toast("The server started a new seed. Reloading the tracker…"); setTimeout(() => relayStart(), 1500); });
   es.onerror = () => {
@@ -346,7 +346,7 @@ function applySnap(sn){
     if(done !== sn.version){ try { sessionStorage.setItem("aptracker.reloaded", sn.version); } catch(e){} location.reload(); return; }
   }
   if(S.seed && sn.seed && sn.seed !== S.seed){ relayStart(); return; }
-  S.seed = sn.seed || S.seed; S.team = sn.team || 0; if(sn.hint_cost != null) S.hintCost = sn.hint_cost;
+  S.seed = sn.seed || S.seed; S.team = sn.team || 0; S.unknownDeaths = (sn.unknown_deaths || []).map(d => d.slice()); if(sn.hint_cost != null) S.hintCost = sn.hint_cost;
   for(const [k, x] of Object.entries(sn.slots || {})){
     const slot = +k, info = x.connected.slot_info?.[k] || {};
     let c = conns.get(slot);
@@ -406,11 +406,11 @@ function flash(slot){ const el = document.querySelector(`.card[data-slot="${slot
 const SKULL = `<svg class="skull" viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M8 1C4.1 1 1.5 3.7 1.5 7.2c0 2 .9 3.6 2.4 4.5v1.8c0 .8.7 1.5 1.5 1.5h5.2c.8 0 1.5-.7 1.5-1.5v-1.8c1.5-.9 2.4-2.5 2.4-4.5C14.5 3.7 11.9 1 8 1zM3.9 7.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0zM8.7 7.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0zM8 9.3l-1 1.8h2zM6.5 12.7h.6V15h-.6zM8.9 12.7h.6V15h-.6z"/></svg>`;
 const DL_KEY = /^death_?link(_?(enabled|on|mode|option))?$/i;
 const truthy = v => v === true || (typeof v === "number" && v > 0) || (typeof v === "string" && !/^(|0|false|off|no|none|disabled)$/i.test(v.trim()));
-function slotDataDL(sd){
-  if(!sd || typeof sd !== "object") return false;
-  for(const o of [sd, sd.options, sd.settings, sd.slot_options]){
-    if(!o || typeof o !== "object") continue;
-    for(const [k, v] of Object.entries(o)) if(DL_KEY.test(k) && truthy(v)) return true;
+function slotDataDL(sd, depth = 0){   // the setting can sit a level or two down (Path of Exile: game_options.deathlink)
+  if(!sd || typeof sd !== "object" || Array.isArray(sd) || depth > 2) return false;
+  for(const [k, v] of Object.entries(sd)){
+    if(DL_KEY.test(k) && truthy(v)) return true;
+    if(v && typeof v === "object" && slotDataDL(v, depth + 1)) return true;
   }
   return false;
 }
@@ -423,17 +423,22 @@ function deathlinkTag(s, tags){
   if(tags.some(t => ["Tracker","TextOnly","HintGame"].includes(t))) return;
   ensureSlot(s).dl = tags.includes("DeathLink"); render();
 }
-const seenDeaths = [];
+const seenDeaths = [], CHAR_NAME_GAMES = ["Path of Exile"];
 function directDeath(d){   // without the relay: the page heard a death itself
   if(!d || typeof d !== "object") return;
   const src = String(d.source || ""), key = src + "@" + d.time;
   if(seenDeaths.includes(key)) return;
   seenDeaths.push(key); if(seenDeaths.length > 200) seenDeaths.shift();
-  const low = src.toLowerCase();
-  const k = Object.keys(S.players).find(x => S.players[x].name === src) ?? Object.keys(S.players).find(x => S.players[x].alias === src)
-    ?? Object.keys(S.players).find(x => (S.players[x].name || "").toLowerCase() === low || (S.players[x].alias || "").toLowerCase() === low);
-  if(k == null) return;
-  addDeath(+k, Date.now() / 1000, String(d.cause || "").trim().slice(0, 240), true);
+  const low = src.toLowerCase(), keys = Object.keys(S.players).filter(x => S.players[x].type !== 2);
+  let k = keys.find(x => S.players[x].name === src) ?? keys.find(x => S.players[x].alias === src)
+    ?? keys.find(x => (S.players[x].name || "").toLowerCase() === low || (S.players[x].alias || "").toLowerCase() === low);
+  if(k == null){   // Path of Exile sends the character's name: give it to the only such player
+    const poe = keys.filter(x => CHAR_NAME_GAMES.includes(S.players[x].game));
+    if(poe.length === 1) k = poe[0];
+  }
+  const cause = String(d.cause || "").trim().slice(0, 240);
+  if(k == null) addUnknownDeath(src.slice(0, 80), Date.now() / 1000, cause, true);
+  else addDeath(+k, Date.now() / 1000, cause, true);
 }
 function deathLine(s, cause){ return `${SKULL}<span>${pname(s)} died${cause ? `<span class="cause">${esc(cause)}</span>` : ""}</span>`; }
 function addDeath(s, t, cause, live){
@@ -448,6 +453,16 @@ function addDeath(s, t, cause, live){
   }
   render();
 }
+/** A death whose sender couldn't be matched to a player (a game that sends some other name). */
+function addUnknownDeath(src, t, cause, live){
+  (S.unknownDeaths || (S.unknownDeaths = [])).push([t, src, cause || ""]);
+  if(live){
+    const html = `${SKULL}<span><b>${esc(src)}</b> died${cause ? `<span class="cause">${esc(cause)}</span>` : ""}</span>`;
+    S.feed.unshift({ html, t:t * 1000, death:true }); if(S.feed.length > 150) S.feed.length = 150;
+    renderFeed(); toast(`<span class="tdeath">${html}</span>`, 6000);
+  }
+  render();
+}
 /** Inline style that keeps a "just died" animation running smoothly through redraws (the page redraws often). */
 function hitStyle(s){
   const d = S.lastDeath; if(!d || d.s !== s) return null;
@@ -455,17 +470,19 @@ function hitStyle(s){
 }
 function deathView(){
   const box = $("deathView"); if(!box) return;
-  const list = slotList().filter(dlShown);
-  if(!list.length){ box.hidden = true; return; }
+  const list = slotList().filter(dlShown), unknown = S.unknownDeaths || [];
+  if(!list.length && !unknown.length){ box.hidden = true; return; }
   box.hidden = false;
   const now = Date.now() / 1000, all = [];
   for(const s of list) for(const [t, c] of S.slots[s].deaths) all.push({ s, t, c });
+  for(const [t, src, c] of unknown) all.push({ s:null, src, t, c });
   all.sort((a, b) => b.t - a.t);
   const total = all.length, top = Math.max(1, ...list.map(s => S.slots[s].deaths.length));
+  const who = d => d.s == null ? `<b>${esc(d.src)}</b>` : pname(d.s);
   list.sort((a, b) => S.slots[b].deaths.length - S.slots[a].deaths.length || slotAlias(a).localeCompare(slotAlias(b)));
   const first = all.length ? all[all.length - 1].t : now, t0 = Math.min(first, now - 3600) - 60, span = now - t0;
   const pos = t => Math.max(0, Math.min(100, (t - t0) / span * 100)).toFixed(2);
-  const last = all[0], hit = last ? hitStyle(last.s) : null;
+  const last = all[0], hit = last && last.s != null ? hitStyle(last.s) : null;
   const leader = total ? list[0] : null, sameTop = leader != null && list.filter(s => S.slots[s].deaths.length === top).length > 1;
   const ticks = [];   // a few time marks under the strips
   const step = niceStep(span); const off = new Date().getTimezoneOffset() * 60;
@@ -474,7 +491,7 @@ function deathView(){
   const hero = `<div class="dl-hero">
       <div class="dl-total${hit ? " hit" : ""}"${hit || ` style="--fd:-${Date.now() % 4000}ms"`}>${SKULL}<div><b>${total}</b><span>${total === 1 ? "death" : "deaths"} so far</span></div></div>
       <div class="dl-facts">
-        ${last ? `<div><span class="k">Latest</span>${pname(last.s)} <span class="sub">${esc(ago(last.t))}</span>${last.c ? `<q>${esc(last.c)}</q>` : ""}</div>` : `<div><span class="k">Latest</span><span class="sub">Nobody has died yet. Deaths show up here the moment they happen.</span></div>`}
+        ${last ? `<div><span class="k">Latest</span>${who(last)} <span class="sub">${esc(ago(last.t))}</span>${last.c ? `<q>${esc(last.c)}</q>` : ""}</div>` : `<div><span class="k">Latest</span><span class="sub">Nobody has died yet. Deaths show up here the moment they happen.</span></div>`}
         ${leader != null && total ? `<div><span class="k">${sameTop ? "Most deaths (shared)" : "Most deaths"}</span>${pname(leader)} <span class="sub">${top}</span></div>` : ""}
       </div></div>`;
   const rows = list.map(s => {
@@ -487,12 +504,14 @@ function deathView(){
       <span class="dl-strip" role="img" aria-label="${n} death${n === 1 ? "" : "s"}, each marked at the time it happened">${marks}</span>
       <b class="dl-n">${n}</b></li>`;
   }).join("");
+  const names = [...new Set(unknown.map(d => d[1]))];
+  const stray = unknown.length ? `<p class="sub dl-stray">${unknown.length} death${unknown.length === 1 ? "" : "s"} came from ${names.length === 1 ? "a name" : "names"} that isn't a player here (${names.slice(0, 4).map(n => `<b>${esc(n)}</b>`).join(", ")}${names.length > 4 ? ", …" : ""}). Some games send the in-game character's name. If that player sets their alias to it (<code>!alias</code>), the tracker matches it.</p>` : "";
   const axis = `<li class="dl-axis" aria-hidden="true"><span></span><span></span><span class="dl-ticks">${ticks.map(t => `<i style="left:${pos(t)}%">${esc(step >= 86400 ? new Date(t * 1000).toLocaleDateString([], { weekday:"short" }) : clock(t))}</i>`).join("")}</span><span></span></li>`;
   const recent = all.slice(0, 8);
   $("deathBody").innerHTML = `${hero}
     <div class="dl-cols">
-      <ol class="dl-rows">${rows}${axis}</ol>
-      <div class="dl-recent"><h3>Recent deaths</h3>${recent.length ? `<ul>${recent.map(d => `<li><time>${esc(clock(d.t))}</time><span>${pname(d.s)}${d.c ? `<span class="cause">${esc(d.c)}</span>` : ' <span class="sub">died</span>'}</span></li>`).join("")}</ul>` : '<p class="empty">None yet.</p>'}</div>
+      <div class="min0"><ol class="dl-rows">${rows}${list.length ? axis : ""}</ol>${stray}</div>
+      <div class="dl-recent"><h3>Recent deaths</h3>${recent.length ? `<ul>${recent.map(d => `<li><time>${esc(clock(d.t))}</time><span>${who(d)}${d.c ? `<span class="cause">${esc(d.c)}</span>` : ' <span class="sub">died</span>'}</span></li>`).join("")}</ul>` : '<p class="empty">None yet.</p>'}</div>
     </div>
     <p class="sub" style="margin:0">When one of these players dies, everyone else here with DeathLink on dies too. The strips show when each death happened${S.cfg.relay ? "" : " while this page was open"}.</p>`;
 }
