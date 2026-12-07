@@ -116,6 +116,20 @@
 .poe-area ul{list-style:none;margin:0;padding:0 14px 12px 48px;display:flex;flex-direction:column;gap:2px;font-size:15px}
 .poe-area li::before{content:"";display:inline-block;width:6px;height:6px;margin:0 8px 0 -14px;transform:rotate(45deg) translateY(-2px);background:var(--wp)}
 
+/* zones along the road, and the town under each act's name */
+.poe-road line{stroke:#4a3e2e;stroke-width:3;stroke-dasharray:1 8;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.poe-road line.lit{stroke:var(--wp);stroke-width:2.5;stroke-dasharray:none;opacity:.55;filter:drop-shadow(0 0 4px var(--wp))}
+.poe-zone{position:absolute;z-index:1;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;transform:rotate(45deg);background:#2b2319;border:1px solid #5a4a36;cursor:default}
+.poe-zone.go{background:var(--wp);border-color:var(--wp2);box-shadow:0 0 8px rgba(95,195,255,.8)}
+.poe-zone.done{background:var(--gold);border-color:var(--gold2)}
+.poe-zone b{display:none;position:absolute;left:50%;top:12px;transform:rotate(-45deg) translate(-50%,0);transform-origin:0 0;white-space:nowrap;font-weight:500;font-size:13px;
+  padding:1px 7px;background:#120e0a;border:1px solid var(--rim);color:var(--ink);z-index:3}
+.poe-zone:hover{z-index:4;outline:1px solid var(--gold)}
+.poe-zone:hover b{display:block}
+.poe-town{font-size:12.5px;color:#b8a888;white-space:nowrap;text-shadow:0 1px 2px #000}
+.poe-act.done .poe-town{color:var(--gold)}
+.poe-pop header small{color:var(--dim);font-size:13px}
+
 /* ---------- character ---------- */
 .poe-char{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px;align-items:start}
 .poe-equip,.poe-side>section,.poe-gembox{background:linear-gradient(180deg,#1a150f,#100c09);border:1px solid var(--rim);box-shadow:inset 0 0 0 1px #000;padding:14px 16px}
@@ -136,7 +150,13 @@
 .poe-slot.r-rare{border-color:#b8b84a;box-shadow:inset 0 0 16px rgba(255,255,119,.18)}.poe-slot.r-rare .sr{color:var(--rare)}
 .poe-slot.r-unique{border-color:var(--unique);box-shadow:inset 0 0 18px rgba(175,96,37,.35),0 0 8px rgba(175,96,37,.25)}.poe-slot.r-unique .sr{color:#e0883a}
 .poe-slot .types span.r-normal{color:var(--normal);border-color:#555}.poe-slot .types span.r-magic{color:var(--magic);border-color:#3d3d8a}
-.poe-slot .types span.r-rare{color:var(--rare);border-color:#6d6d2a}.poe-slot .types span.r-unique{color:#e0883a;border-color:#6d3c18}
+.poe-slot .types span.r-rare{color:var(--rare);border-color:#6d6d2a}
+.poe-slot .types span.u{box-shadow:inset 0 -2px 0 #e0883a}
+/* uniques: their own badge in the slot's corner */
+.poe-uq{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;color:#5a4a36;background:#0c0a07;border:1px solid #3d3124}
+.poe-uq.on{color:#ffb070;background:radial-gradient(circle at 40% 35%,#6d3c18,#2a1508);border-color:var(--unique);box-shadow:0 0 8px rgba(224,136,58,.6)}
+.poe-legend2 .poe-uq{position:static;width:16px;height:16px}
+.poe-slot.has-u .sn{padding-right:0}
 .poe-links{display:flex;gap:3px}
 .poe-links i{width:9px;height:9px;border-radius:50%;background:#2b2319;box-shadow:inset 0 0 0 1px #4a3e2e}
 .poe-links i.on{background:radial-gradient(circle at 35% 35%,#fff3c0,#c9a64a);box-shadow:0 0 5px rgba(223,207,153,.6)}
