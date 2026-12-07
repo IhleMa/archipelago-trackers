@@ -5,7 +5,7 @@
    games/<folder>/ (see games/README.md). */
 "use strict";
 (() => {
-const VERSION = "1.8.0";
+const VERSION = "1.8.1";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = {
@@ -563,7 +563,7 @@ function openHintDialog(s, kind, payload, label){
     }
   } else {
     $("hintTitle").textContent = "What's at this check?";
-    body = `<p style="margin:0"><b>${esc(locName(game, payload))}</b></p><p class="sub" style="margin:0">The server tells you which item is there and whose it is.</p>
+    body = `<p style="margin:0"><b>${esc(locName(game, payload))}</b></p><p class="sub" style="margin:0">The server tells you which item this check holds and whose it is. That's often an item for another player: to find where one of your own items is, ask for a hint on the item instead.</p>
       ${mine ? `<div><button type="button" class="primary" data-ask="loc" data-id="${payload}">Ask for this hint</button></div>` : ""}`;
   }
   body += mine ? pointsLine(s) : `<p class="sub" style="margin:0">${S.me == null ? "To ask for hints, choose your slot under “I'm playing as”." : `Hints are paid with ${esc(slotAlias(s))}'s own points, so only they can ask from here.`}</p>`;
@@ -575,15 +575,36 @@ function askHint(kind, id){
   const c = conns.get(S.me);
   if(!c || c.state !== "connected"){ showReply("Your slot isn't connected right now, so the hint wasn't sent."); return; }
   c.send([{ cmd:"Say", text:(kind === "loc" ? "!hint_location " : "!hint ") + id }]);
-  S.pending = Date.now();
+  S.pending = { at:Date.now(), kind, id:+id };   // what was asked, so only its answer goes into the dialog
   showReply("Asking the server…");
 }
 function showReply(html){ const r = $("hintReply"); if(r && $("hintDlg").open) r.innerHTML = `<div class="reply">${html}</div>`; }
+// The server sends a hint to both players it involves: the one whose item it is and the one whose world holds it. So
+// besides the answer to your own request, your slot also hears hints other players asked for that point into your
+// world. Only the answer to what you just asked goes into the dialog; every other hint gets a pop-up that says whose it is.
+function hintAnswers(m){
+  const p = S.pending; if(!p || Date.now() - p.at > 15000) return false;
+  if(m.type === "CommandResult") return true;
+  const it = m.item || {};
+  return p.kind === "loc" ? it.player === S.me && it.location === p.id : m.receiving === S.me && it.item === p.id;
+}
+function hintLabel(m){
+  if(m.type !== "Hint") return "";
+  const it = m.item || {};
+  if(m.receiving === S.me) return it.player === S.me ? "" : `<b>For you:</b> `;
+  if(it.player === S.me) return `<b>${esc(slotAlias(m.receiving))} needs this from your world:</b> `;
+  return "";
+}
 function onHintReply(m){
-  const html = jsonText(m);
-  if(S.pending && Date.now() - S.pending < 15000 && $("hintDlg").open){
-    const r = $("hintReply"); if(r){ r.innerHTML = (r.textContent.startsWith("Asking") ? "" : r.innerHTML) + `<div class="reply">${html}</div>`; }
-  } else if(m.type === "Hint" || S.pending) toast(html);
+  const html = hintLabel(m) + jsonText(m);
+  if($("hintDlg").open && hintAnswers(m)){
+    const r = $("hintReply"); if(!r) return;
+    const it = m.item || {};
+    // a location hint can name someone else's item: say that it goes to them, so it doesn't read as yours
+    const note = m.type === "Hint" && m.receiving !== S.me ? `<p class="sub" style="margin:4px 0 0">That item belongs to ${pname(m.receiving)}: checking this location sends it to them.</p>` : "";
+    r.innerHTML = (r.textContent.startsWith("Asking") ? "" : r.innerHTML) + `<div class="reply">${html}${note}</div>`;
+  } else if(m.type === "Hint") toast(html);
+  else if(S.pending && Date.now() - S.pending.at < 15000) toast(html);
 }
 
 /* ================= context handed to game trackers ================= */
@@ -743,7 +764,7 @@ function checksView(s, P){
     const shown = all.filter(visible).sort((a, b) => a.d - b.d || a.n.localeCompare(b.n, undefined, { numeric:true }));
     if(!shown.length && groups.size === 1) continue;
     out += `<div class="group"><div class="ghead"><h3>${esc(g)}</h3><span class="sub">${done} / ${tot}${done === tot ? " · complete" : ""}</span></div><div class="bar"><i style="width:${pc}%"></i></div>
-      ${shown.length ? `<ul class="locs">${shown.map(r => `<li class="${r.d ? "done" : ""}"><span>${esc(r.n)}</span>${!r.d && mine ? `<button type="button" class="hbtn" data-loc="${r.id}">Hint</button>` : ""}</li>`).join("")}</ul>` : ""}</div>`;
+      ${shown.length ? `<ul class="locs">${shown.map(r => `<li class="${r.d ? "done" : ""}"><span>${esc(r.n)}</span>${!r.d && mine ? `<button type="button" class="hbtn" data-loc="${r.id}" title="Ask which item this check holds. It's often another player's.">What's here?</button>` : ""}</li>`).join("")}</ul>` : ""}</div>`;
   }
   if(!shownCount) out += '<p class="empty">No checks match.</p>';
   return out;
